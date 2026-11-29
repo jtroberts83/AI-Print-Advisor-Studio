@@ -1406,14 +1406,53 @@ function placePurgeTower(ps, proj, plateIndex, filamentsUsed = 2) {
       const dy = back ? ty - U.y1 : ty + need - U.y0;
       const moved = objects.map(o => ({ ...o, y0: o.y0 + dy, y1: o.y1 + dy }));
       if (U.y0 + dy < 0 || U.y1 + dy > D || moved.some(o => fixed.some(f => hit(o, f)))) break;
-      options.push({ x, y: ty, dy });
+      options.push({ x, y: ty, dx: 0, dy });
       break;
     }
   }
-  if (!options.length) { logLine('bambu export: no room for the purge tower; left where Bambu put it'); return null; }
-  const o = options.sort((a, b) => Math.abs(a.dy) - Math.abs(b.dy))[0];
-  put(o.x, o.y, `objects moved ${Math.round(Math.abs(o.dy))} mm ${o.dy < 0 ? 'forward' : 'back'}`);
-  return { dx: 0, dy: o.dy };
+  // or slide them left (tower on the right) or right (tower on the left)
+  for (const right of [true, false]) {
+    const tx2 = right ? W - edge - tw : edge;
+    const dx = right ? tx2 - U.x1 : tx2 + tw - U.x0;
+    const moved = objects.map(o => ({ ...o, x0: o.x0 + dx, x1: o.x1 + dx }));
+    if (U.x0 + dx < 0 || U.x1 + dx > W || moved.some(o => fixed.some(f => hit(o, f)))) continue;
+    const ty0 = Number.isFinite(curY) ? Math.min(Math.max(edge, curY - brim), D - edge - need) : edge;
+    for (let n = 0; n <= D; n++) {
+      const y = ty0 + (n % 2 ? -1 : 1) * Math.ceil(n / 2);
+      if (y < edge || y + need > D - edge) continue;
+      if (fitsAt(tx2, y, fixed)) { options.push({ x: tx2, y, dx, dy: 0 }); break; }
+    }
+  }
+  if (!options.length) { logLine('bambu export: no room for the purge tower'); return { noRoom: true, towerMm: Math.round(tw) }; }
+  const o = options.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy))[0];
+  put(o.x, o.y, o.dx ? `objects moved ${Math.round(Math.abs(o.dx))} mm ${o.dx < 0 ? 'left' : 'right'}` : `objects moved ${Math.round(Math.abs(o.dy))} mm ${o.dy < 0 ? 'forward' : 'back'}`);
+  return { dx: o.dx, dy: o.dy };
+}
+// Printers with a rack of hotends (H3C: 9 nozzles on one extruder; H2C: 1 + 6) need the rack written into the
+// project the way Bambu Studio writes it. Bambu Studio's command line leaves it at one nozzle per extruder, and then
+// it, and MakerWorld's upload check, fail with "Failed slicing the model". m: the printer's flattened preset.
+async function writeNozzleRack(buffer, m) {
+  const per = [].concat(m.extruder_max_nozzle_count || []).map(n => Math.max(1, parseInt(n, 10) || 1));
+  if (!per.some(n => n > 1)) return buffer;
+  const z = await JSZip.loadAsync(buffer);
+  const f = z.file('Metadata/project_settings.config');
+  if (!f) return buffer;
+  const ps = JSON.parse(await f.async('string'));
+  const total = per.reduce((a, b) => a + b, 0), dia = String([].concat(m.nozzle_diameter || ps.nozzle_diameter || ['0.4'])[0]);
+  Object.assign(ps, {
+    extruder_nozzle_count: per.map(String),
+    extruder_nozzle_stats: per.map(n => `Standard#${n}`),
+    extruder_nozzle_stats_new: per.map(n => `Standard#${n}`),
+    extruder_nozzle_slot: Array.from({ length: total }, (_, i) => String(i)),
+    extruder_nozzle_volume_type: Array(total).fill('Standard'),
+    extruder_nozzle_diameter: Array(total).fill(dia),
+    multi_nozzle_diameter_mode: '0',
+    printer_nozzle_diameter_mode: '',
+  });
+  if (!Array.isArray(ps.extruder_ams_count) || !ps.extruder_ams_count.length) ps.extruder_ams_count = ['1#0|4#0', '1#0|4#0'];
+  z.file('Metadata/project_settings.config', JSON.stringify(ps, null, 4));
+  logLine(`bambu export: nozzle rack written (${per.join(' + ')} nozzles)`);
+  return z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 ipcMain.handle('bambu-info', async () => { await S.ready;
   const exe = await findBambuStudio();
@@ -1506,10 +1545,18 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
     const ba = analyzePlate(bproj, plateIndex || 1, {}, { orient: false });
     const bfix = withCompat({ baseSettings: { ...ps, __converted: true }, usedSlots: ba.totals.extrudersUsed, objectCount: ba.totals.objectCount });
     applyChanges(ps, bfix.changes);
+    let shift = null;
+    try { shift = placePurgeTower(ps, bproj, plateIndex || 1, ba.totals.extrudersUsed.length); }
+    catch (e) { logLine('bambu export: purge tower left where it was:', e.message); }
+    // a model in several colours needs a purge tower beside it; with no room the file fails Bambu Studio's and
+    // MakerWorld's checks ("G-code outside of the printable area"), so say so instead of saving it
+    if (shift && shift.noRoom) {
+      throw new Error(`There's no room on the ${lib.machine.replace(/ [\d.]+ nozzle$/, '')}'s plate for the purge tower (about ${shift.towerMm} mm square) beside this model, and a print in ${ba.totals.extrudersUsed.length} colours needs one. `
+        + 'Pick a printer with a bigger plate, or scale the model down a little. MakerWorld rejects a file whose tower is off the plate.');
+    }
     try {
-      const shift = placePurgeTower(ps, bproj, plateIndex || 1, ba.totals.extrudersUsed.length);
       if (shift) {
-        moved = Math.round(Math.abs(shift.dy));
+        moved = Math.round(Math.hypot(shift.dx, shift.dy));
         const mem = plateMembership(bproj), updates = {};
         for (const it of bproj.items) if ((mem.get(it.index) || {}).plate === (plateIndex || 1)) updates[it.index] = compose(it.buildTransform, [1, 0, 0, 0, 1, 0, 0, 0, 1, shift.dx, shift.dy, 0]);
         z.file(bproj.rootPath, setBuildTransforms(await z.file(bproj.rootPath).async('string'), updates));
@@ -1519,6 +1566,7 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
     await Slicer.plateBedTypes(z);
     progress('Saving it with Bambu Studio…');
     out = await slicer.exportRoundTrip(await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+    out = await writeNozzleRack(out, lib.flatten('machine', lib.machine));
   } finally { setMachine(saved); }
   out = await addPackageThumbnails(out, thumbs, plateIndex || 1, !!thumbPlate).catch(() => out);
   const short = lib.machine.replace(/^Bambu Lab\s+/, '').replace(/\s+[\d.]+ nozzle$/, '');

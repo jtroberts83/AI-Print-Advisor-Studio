@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.61.2
+- **Fixed: H3C exports failed MakerWorld's check** ("[Plate 1]: Failed slicing the model…"), and Bambu Studio
+  complained about the file until its settings were reset by hand. Two causes, both fixed:
+  - The H3C carries a rack of 9 nozzles. Bambu Studio's command line, which does the final save, wrote it down as a
+    single nozzle, and a project like that can't be sliced. The export now writes the full rack the way Bambu Studio
+    itself does (the H2C's 1 + 6 too).
+  - Bambu's newest printers keep their start, end and filament-change G-code in separate template files. The app
+    didn't read those, so the H3C got the older shared Bambu G-code. It reads them now.
+- **Export for Bambu Lab printers: the purge tower.** When there's no room for it beside the model, the model can now
+  also be slid left or right (not only forward or back). If it still won't fit, the app says so and suggests a bigger
+  printer or a slightly smaller model, instead of saving a file that MakerWorld rejects ("Found G-code outside of the
+  printable area").
+- **Bambu printer profiles: the newer ones Bambu Studio downloads are used.** Bambu Studio keeps updated printer
+  profiles in its own data folder and prefers them over the ones it was installed with; the app now does the same,
+  so exports match what Bambu Studio would write today.
+
 ## 2.61.1
 - **Export for Bambu Lab printers: a model too big for the chosen printer is caught.** It used to export anyway, and
   Bambu Studio and MakerWorld's upload check then rejected the file ("One of the plate is empty or has no object fully

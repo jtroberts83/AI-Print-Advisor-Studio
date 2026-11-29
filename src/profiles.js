@@ -160,11 +160,31 @@ class ProfileLibrary {
     this.indexUser();
   }
 
-  // changes when the slicer is updated
+  // Where a vendor's folder presets are read from: the slicer keeps newer printer profiles it downloaded in
+  // <its data folder>/system/<vendor> and uses those over the ones it was installed with; so does this.
+  vendorDir(v) {
+    if (!this._vdir) this._vdir = new Map();
+    if (this._vdir.has(v)) return this._vdir.get(v);
+    let best = this.dir;
+    const ver = (d) => { const j = readJson(path.join(d, `${v}.json`)); return j && typeof j.version === 'string' ? j.version.split('.').map(Number) : null; };
+    const newer = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const x = a[i] || 0, y = b[i] || 0; if (x !== y) return x > y; } return false; };
+    let cur = this.dir ? ver(this.dir) : null;
+    if (this.dir && !fs.existsSync(path.join(this.dir, `${v}.opc`))) {
+      for (const base of userDataDirs(this.kind)) {
+        const sys = path.join(base, 'system'), sv = ver(sys);
+        if (sv && fs.existsSync(path.join(sys, v)) && (!cur || newer(sv, cur))) { best = sys; cur = sv; }
+      }
+    }
+    this._vdir.set(v, best);
+    return best;
+  }
+
+  // changes when the slicer is updated (or downloads newer printer profiles)
   installStamp() {
     const parts = [this.kind];
     for (const p of [this.exe, this.dir]) { try { const st = fs.statSync(p); parts.push(`${st.size}:${st.mtimeMs}`); } catch { parts.push('-'); } }
     try { parts.push(fs.readdirSync(this.dir).length); } catch {}
+    for (const base of userDataDirs(this.kind)) { try { for (const f of fs.readdirSync(path.join(base, 'system')).filter(f => f.endsWith('.json'))) parts.push(`${f}:${fs.statSync(path.join(base, 'system', f)).mtimeMs}`); } catch {} }
     return parts.join('|');
   }
 
@@ -194,7 +214,7 @@ class ProfileLibrary {
       return;
     }
     for (const type of ['machine', 'process', 'filament']) {
-      const dir = path.join(this.dir, v, type);
+      const dir = path.join(this.vendorDir(v), v, type);
       let files = [];
       try { files = fs.readdirSync(dir); } catch { continue; }
       // include one level of subfolders (some vendors nest by family)
@@ -229,11 +249,11 @@ class ProfileLibrary {
     if (cached && cached.stamp === stamp) return (this._catalog = cached.printers);
     const printers = [];
     for (const v of this.vendors()) {
-      const vjson = readJson(path.join(this.dir, `${v}.json`));
+      const vjson = readJson(path.join(this.vendorDir(v), `${v}.json`));
       if (vjson && Array.isArray(vjson.machine_list) && !fs.existsSync(path.join(this.dir, `${v}.opc`))) {
         // folder vendors list their presets in <vendor>.json; instantiable printers are the ones with a nozzle in the name
         for (const m of vjson.machine_list) {
-          const j = readJson(path.join(this.dir, v, m.sub_path));
+          const j = readJson(path.join(this.vendorDir(v), v, m.sub_path));
           if (j && j.instantiation === 'true') printers.push({ name: j.name, vendor: v });
         }
         continue;
@@ -252,7 +272,7 @@ class ProfileLibrary {
     if (hit && hit.__vendor !== 'user') return hit.__vendor;
     // folder vendors: look in <vendor>.json lists; packed vendors: read the pack (fast)
     for (const v of this.vendors()) {
-      const vjson = readJson(path.join(this.dir, `${v}.json`));
+      const vjson = readJson(path.join(this.vendorDir(v), `${v}.json`));
       if (vjson && Array.isArray(vjson.machine_list) && vjson.machine_list.some(m => m.name === name)) return v;
     }
     for (const v of this.vendors()) {
@@ -294,9 +314,17 @@ class ProfileLibrary {
     let base = {};
     if (p.inherits && depth < 12) base = this.flatten(type, p.inherits, depth + 1);
     const merged = { ...base };
+    // Newer Bambu printers (H3C…) keep their G-code in separate template presets listed under "include"; the
+    // printer's own settings come on top of them. Without these the printer got the common Bambu G-code, which
+    // Bambu Studio (and MakerWorld's check) refuses to slice.
+    for (const inc of [].concat(p.include || [])) {
+      try { for (const [k, v] of Object.entries(this.flatten(type, inc, depth + 1))) if (!['name', 'inherits', 'instantiation', 'from', 'type', 'include', 'setting_id'].includes(k)) merged[k] = v; }
+      catch { /* a missing template: keep what the printer has */ }
+    }
     for (const [k, v] of Object.entries(p)) if (!k.startsWith('__')) merged[k] = v;
     if (depth === 0) {
       delete merged.inherits;
+      delete merged.include;
       merged.from = 'system';
       merged.instantiation = 'true';
       merged.name = name;
