@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.62.0
+- **Filament from Amazon: a summary of what was added.** After **Add checked filament**, a window lists each filament
+  added, how many spools, whether they're Sealed or On order, and which are new to your library. It stays open until
+  you click **OK** (screenshot imports get it too).
+- **📦 Arrived**: a spool that's On order has an **Arrived** button in its filament's spool list (and **All N
+  arrived** when there are several); it becomes Sealed (in stock).
+- **On order for a week: has it arrived?** When a spool has been On order for 7 days, the app asks (at start-up, or
+  when you open Filament): **Yes, it arrived** marks it Sealed, **Not yet** asks again a week later (and every week
+  until it arrives), **Order was cancelled** removes those spools (click twice), and a later Amazon import leaves that
+  order unticked. Tick the ones each answer is for; the question stays open until every spool is answered.
+
 ## 2.61.2
 - **Fixed: H3C exports failed MakerWorld's check** ("[Plate 1]: Failed slicing the model…"), and Bambu Studio
   complained about the file until its settings were reset by hand. Two causes, both fixed:

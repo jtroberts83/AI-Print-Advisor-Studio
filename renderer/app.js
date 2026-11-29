@@ -839,7 +839,7 @@ function showFilament(on) {
   document.body.classList.toggle('filament-open', on);
   $('filamentBtn').textContent = on ? 'Back to model' : 'Filament';
   $('filamentBtn').setAttribute('aria-pressed', String(on));
-  if (on) { view.querySelector('iframe').focus(); guideEvent('filament'); }
+  if (on) { const f = view.querySelector('iframe'); f.focus(); guideEvent('filament'); try { f.contentWindow.__askOrders?.(); } catch {} }
   else { SHOP.key = ''; renderShopping(); }   // what's on hand may have changed
 }
 // A spool tag scanned on the NFC reader (turned on in Filament → Settings) opens the Filament screen, unless
@@ -3640,6 +3640,19 @@ if (api.onAmazonWatch) {
   });
   setTimeout(amazonWatchBadge, 3000);
 }
+// Filament on order for a week or more that hasn't been asked about this week: at start-up the Filament screen opens
+// and asks whether it arrived (renderer/filament/inventory.js "has it arrived?").
+async function filamentOrdersDue() {
+  if (api.tour || !api.filamentLoad) return;
+  const d = await api.filamentLoad().catch(() => null);
+  const sp = Object.values((d && d.state && d.state.spools) || {}), today = new Date().toISOString().slice(0, 10);
+  const day = (x) => (/^\d{4}-\d{2}-\d{2}/.test(x || '') ? Math.round(Date.parse(String(x).slice(0, 10) + 'T12:00:00Z') / 864e5) : null);
+  const since = (s) => { const l = s.log || []; for (let i = l.length - 1; i >= 0; i--) if (l[i].type === 'status' && l[i].to === 'ordered') return String(l[i].t).slice(0, 10); return s.bought || String((l[0] || {}).t || '').slice(0, 10); };
+  const t = day(today);
+  const due = sp.some((s) => s && s.status === 'ordered' && t - (day(since(s)) ?? t) >= 7 && !(s.askAfter && s.askAfter > today));
+  if (due && !document.body.classList.contains('filament-open') && !document.querySelector('dialog[open]')) showFilament(true);
+}
+setTimeout(() => filamentOrdersDue().catch(() => {}), 4000);
 // ---------- Settings: phone access (the Filament library on phones on the home network, src/phone) ----------
 let PH = { devices: [] };
 let phonePairTimer = null;

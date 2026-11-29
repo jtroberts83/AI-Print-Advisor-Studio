@@ -229,7 +229,7 @@ function flushSave() {
 // Fetch the saved inventory again (after another screen changed it) and redraw, keeping what's open
 let reloadPending = false;
 async function reloadInventory(note) {
-  if ($('#addForm') || $('#tagForm') || tagScan || shot) { reloadPending = true; return; }   // not while you're filling in a form
+  if ($('#addForm') || $('#tagForm') || tagScan || shot || mustConfirm()) { reloadPending = true; return; }   // not while you're filling in a form
   reloadPending = false;
   let d;
   try { d = await api.filamentLoad(); } catch { return; }
@@ -244,6 +244,8 @@ async function reloadInventory(note) {
 if (api.onFilamentChanged) api.onFilamentChanged(m => { if (m && m.rev > (rev || 0) && !saveTimer) reloadInventory(); });
 window.addEventListener('pagehide', () => { if (saveTimer) flushSave(); });
 
+// a dialog that has to be answered (no ×, Escape or click outside): the import summary and the order check
+const mustConfirm = () => $('#overlay').classList.contains('open') && !!$('#modal .mustconfirm');
 function logEv(s, type, data = {}) { s.log.push({ t:nowISO(), type, ...data }); }
 
 const spoolsOf = fid => Object.values(state.spools).filter(s => s.fid === fid);
@@ -620,6 +622,7 @@ function evText(e) {
     case 'weight': return `Set remaining to ${e.rem} g`;
     case 'tag': return `Linked ${T.tagLabel(e.id)}`;
     case 'untag': return `Unlinked ${T.tagLabel(e.id)}`;
+    case 'ordercheck': return e.note || 'Order check';
     case 'tagwrite': return `Wrote this filament to ${T.tagLabel(e.id)} (${e.format === 'opentag3d' ? 'OpenTag3D' : 'OpenSpool'})`;
     default: return e.type;
   }
@@ -1060,7 +1063,7 @@ function renderSpoolBox() {
   const locOpts = sel => `<option value="">— no location —</option>` + state.locations.map(l => `<option value="${l.id}" ${l.id === sel ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
   const visible = f.spools.filter(s => s.status !== 'archived' || openPanel?.showArchived);
   box.innerHTML = `<h3>Spools <span class="muted" style="font-weight:500;font-size:14px">${f.qty} in stock${f.ordered ? ` · ${f.ordered} on order` : ''} · ${fmtKg(f.remG)} left</span>
-      <span class="spacer"></span><button class="btn small" data-tagwrite-fil title="Write this filament to a blank NFC sticker">🏷 Write NFC tag</button><button class="btn small" data-addspool>+ Add spool</button>
+      <span class="spacer"></span>${f.ordered > 1 ? `<button class="btn small primary" data-arrived-all title="They came: mark all ${f.ordered} spools on order as Sealed (in stock)">📦 All ${f.ordered} arrived</button>` : ''}<button class="btn small" data-tagwrite-fil title="Write this filament to a blank NFC sticker">🏷 Write NFC tag</button><button class="btn small" data-addspool>+ Add spool</button>
       ${f.stock.length ? `<button class="btn small" data-labels-fil>Print labels</button>` : ''}</h3>
     ${visible.map(s => {
       const lvl = lowLevel(s);
@@ -1072,6 +1075,7 @@ function renderSpoolBox() {
         <div class="remcell"><input type="number" min="0" step="1" value="${s.rem}" data-srem title="Grams of filament left"><span class="muted">g</span>
           <div class="meter"><i class="${['','low','crit'][lvl]}" style="width:${Math.min(100, 100 * s.rem / f.grams)}%"></i></div></div>
         <div class="acts">
+          ${s.status === 'ordered' ? '<button class="btn small primary" data-arrived title="It came: mark this spool Sealed (in stock)">📦 Arrived</button>' : ''}
           <button class="btn small" data-panel="weigh" title="Weigh on a scale">⚖ Weigh</button>
           <button class="btn small" data-panel="use" title="Log filament used by a print">Use</button>
           <button class="btn small" data-panel="tag" title="Write this filament to an NFC sticker and link it to this spool">🏷</button>
@@ -1110,6 +1114,7 @@ function closeModal() {
   tagWrite = null;
   $('#overlay').classList.remove('open'); openFid = null; openPanel = null; tagScan = null; scannedSid = null;
   if (reloadPending) setTimeout(() => reloadInventory(), 0);
+  if (orderAskPending) setTimeout(() => askOrders(), 300);
   if (shot) { shot.urls.forEach(u => URL.revokeObjectURL(u)); if (shot.amazon && /reading/.test(shot.amazon.phase)) api.amazonCancel?.(); shot = null; }
   render();
 }
@@ -1354,6 +1359,7 @@ $('#importFile').addEventListener('change', async e => {
 
 // modal interactions
 $('#overlay').addEventListener('click', e => {
+  if (e.target === e.currentTarget && mustConfirm()) return;
   if (e.target === e.currentTarget || e.target.closest('[data-close]')) return closeModal();
   const t = e.target, row = t.closest('.srow'), s = row && state.spools[row.dataset.sid];
   const rate = t.closest('[data-rate]');
@@ -1370,6 +1376,11 @@ $('#overlay').addEventListener('click', e => {
     if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Deletes it and all its spools. Click again'; return; }
     spoolsOf(openFid).forEach(x => delete state.spools[x.id]); state.custom = state.custom.filter(c => c.id !== openFid); delete state.fil[openFid];
     persist(); toast('Deleted'); return closeModal();
+  }
+  if (t.closest('[data-arrived]') && s) { markArrived([s]); persist(); renderSpoolBox(); return toast(`Spool #${s.id} marked as sealed (in stock)`); }
+  if (t.closest('[data-arrived-all]') && openFid) {
+    const l = spoolsOf(openFid).filter(x => x.status === 'ordered'); markArrived(l); persist(); renderSpoolBox();
+    return toast(`${l.length} spool${l.length === 1 ? '' : 's'} marked as sealed (in stock)`);
   }
   if (t.closest('[data-addspool]')) { newSpool(openFid, { how:'manual' }); persist(); renderSpoolBox(); return toast('Spool added'); }
   if (t.closest('[data-labels-fil]')) return printLabels(spoolsOf(openFid).filter(x => IN_STOCK.has(x.status)).map(x => x.id));
@@ -1918,6 +1929,7 @@ function reviewHtml(r) {
 function addFromShot() {
   const loc = $('[data-shotloc]')?.value || '';
   let newFil = 0, spools = 0, skipped = 0;
+  const added = [];   // for the summary: { fid, n, status, isNew }
   shot.result.items.forEach((it, n) => {
     if (!it.on || rowHidden(it)) return;
     if (!String(it.color).trim() || !String(it.brand).trim()) { skipped++; return; }
@@ -1926,7 +1938,7 @@ function addFromShot() {
       f = { id: 'c-' + Date.now().toString(36) + n, brand: it.brand.trim(), type: it.type, line: it.line.trim() || it.type, finish: it.finish,
             color: it.color.trim(), fams: it.families.length ? it.families : ['Multicolor'], hex: it.hex.length > 1 ? it.hex : it.hex[0],
             grams: +it.grams || 1000, img: it.usePhoto && it.photo || '', note: it.store ? `Bought from ${it.store}${it.order_date ? ' on ' + fmtDate(it.order_date) : ''}` : '', added: today() };
-      state.custom.push(f); newFil++;
+      state.custom.push(f); newFil++; f.isNewHere = true;
     } else if (f.custom && !f.img && it.usePhoto && it.photo) {
       state.custom.find(c => c.id === f.id).img = it.photo;   // an existing filament without a photo gets this one
     }
@@ -1938,12 +1950,36 @@ function addFromShot() {
       if (loc && it.status !== 'ordered') setLoc(s, loc);
       spools++;
     }
+    const cnt = +it.spools || 0, isNew = !!f.isNewHere; delete f.isNewHere;
+    const st = it.status === 'ordered' ? 'ordered' : it.status === 'opened' ? 'opened' : 'new';
+    const same = added.find(a => a.fid === f.id && a.status === st);
+    if (same) same.n += cnt; else added.push({ fid: f.id, n: cnt, status: st, isNew });
   });
   if (!newFil && !spools) return toast(skipped ? 'Each checked row needs a color and a brand' : 'Nothing checked to add');
   if (shot.amazon && !shot.amazon.found) state.amazon = { store: shot.amazon.domain, last: today() };   // "only orders since my last import" next time
   if (shot.amazon?.found) { const ids = shot.amazon.found; api.amazonWatchDone({ orders: ids }).catch(() => {}); amzFound = amzFound.filter(o => !ids.includes(o.order)); setTimeout(renderAmazonBanner, 0); }
-  persist(); closeModal();
-  toast(`Added ${spools} spool${spools === 1 ? '' : 's'}${newFil ? ` · ${newFil} new filament${newFil === 1 ? '' : 's'}` : ''}${skipped ? ` · ${skipped} skipped (no color or brand)` : ''}`);
+  persist();
+  const fromAmazon = !!shot.amazon;
+  shot.urls.forEach(u => URL.revokeObjectURL(u)); shot = null;
+  render();
+  showImportSummary(added.filter(a => a.n > 0), { fromAmazon, spools, newFil, skipped });
+}
+// What an import added: stays open until it's confirmed (no ×, Escape or click outside closes it)
+function showImportSummary(added, { fromAmazon, spools, newFil, skipped }) {
+  const byId = Object.fromEntries(allFilaments().map(f => [f.id, f]));
+  const stLabel = { new: 'Sealed (in stock)', opened: 'Opened', ordered: 'On order' };
+  const ordered = added.filter(a => a.status === 'ordered').reduce((t, a) => t + a.n, 0);
+  $('#modal').innerHTML = `<div class="mustconfirm ordbox">
+    <h2>✓ Filament added${fromAmazon ? ' from your Amazon orders' : ''}</h2>
+    <p class="muted" style="margin:0 0 8px">${spools} spool${spools === 1 ? '' : 's'} of ${added.length} filament${added.length === 1 ? '' : 's'}${newFil ? `, ${newFil} of them new to your library` : ''}.${ordered ? ` ${ordered} ${ordered === 1 ? 'is' : 'are'} on order: when ${ordered === 1 ? 'it arrives' : 'they arrive'}, mark ${ordered === 1 ? 'it' : 'them'} 📦 Arrived, or answer the app’s check a week after the order.` : ''}</p>
+    <div class="list">${added.map(a => { const f = byId[a.fid]; if (!f) return '';
+      return `<div class="it">${itemSwatch(f, '')}<span class="grow"><b>${esc(f.color)}</b> <span class="muted">${esc(f.brand)} ${esc(f.line || f.type)}${f.line && f.line !== f.type ? ' · ' + esc(f.type) : ''}</span></span>
+        ${a.isNew ? '<span class="badge good">New</span>' : ''}<span class="badge ${a.status === 'ordered' ? 'warn' : 'good'}">${a.n} × ${stLabel[a.status]}</span></div>`; }).join('')}</div>
+    ${skipped ? `<p style="color:var(--danger);font-size:14px">${skipped} checked row${skipped === 1 ? ' was' : 's were'} skipped: ${skipped === 1 ? 'it has' : 'they have'} no color or brand.</p>` : ''}
+    <div class="actions" style="justify-content:flex-end"><button class="btn primary" data-close>OK</button></div></div>`;
+  openFid = null;
+  $('#overlay').classList.add('open');
+  $('#modal [data-close]')?.focus();
 }
 
 // ---------- 🛒 From your Amazon orders ----------
@@ -2012,10 +2048,12 @@ function probablyAdded(it, date, claimed) {
 function amazonRows(lines, rows, storeDomain) {
   const claimed = new Set();
   return rows.map(it => {
-    const s = lines[it.line_no], had = amazonHad(s), maybe = had ? 0 : probablyAdded(it, s.date, claimed);
-    return { ...it, src: s, on: !had && !maybe, inLib: had ? 'order' : maybe ? 'maybe' : '', store: `Amazon (${String(storeDomain).replace(/^amazon\./, '')})`, order_date: s.date, status: s.ordered ? 'ordered' : 'new',
+    const s = lines[it.line_no], had = amazonHad(s), gone = !had && (state.amzCancelled || []).includes(`${s.order}|${s.asin}`);
+    const maybe = had || gone ? 0 : probablyAdded(it, s.date, claimed);
+    return { ...it, src: s, on: !had && !maybe && !gone, inLib: had ? 'order' : gone ? 'cancelled' : maybe ? 'maybe' : '', store: `Amazon (${String(storeDomain).replace(/^amazon\./, '')})`, order_date: s.date, status: s.ordered ? 'ordered' : 'new',
       photo: s.photo, usePhoto: !!s.photo, amz: `${s.order}|${s.asin}`, asin: s.asin, url: s.url,
       note: [had ? 'Already in your inventory (this order). Tick it to add it again.'
+        : gone ? 'You said this order was cancelled. Tick it to add it anyway.'
         : maybe ? `Probably added already (from a screenshot or by hand): you have ${maybe} spool${maybe === 1 ? '' : 's'} of it bought around ${fmtDate(s.date)}. Tick it to add it anyway.` : '', it.note].filter(Boolean).join(' ') };
   });
 }
@@ -2199,7 +2237,7 @@ $('#themeBtn').addEventListener('click', () => {
   persist(); render(); toast('Theme: ' + state.settings.theme);
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && $('#overlay').classList.contains('open')) closeModal();
+  if (e.key === 'Escape' && $('#overlay').classList.contains('open')) { if (!mustConfirm()) closeModal(); }
   else if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
     e.preventDefault(); if (!['inventory','spools'].includes(ui.view)) go('inventory'); $('#q').focus();
   }
@@ -2454,6 +2492,98 @@ function openAdded(how) {
 }
 document.addEventListener('click', e => { const k = e.target.closest('[data-added]'); if (k) openAdded(k.dataset.added); });
 document.addEventListener('keydown', e => { const k = e.target.closest && e.target.closest('[data-added]'); if (k && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openAdded(k.dataset.added); } });
+
+// ---------- On order for a week: has it arrived? ----------
+// A spool that has been On order for 7 days or more gets asked about: Yes (it's marked Sealed), Not yet (asked again a
+// week later: s.askAfter) or Order was cancelled (the spool is removed). Asked when the Filament screen is shown
+// (the app shows it at start-up when something is due, see app.js); the dialog stays open until each one is answered.
+const ORDER_WAIT_DAYS = 7;
+function orderedSince(s) {
+  for (let i = (s.log || []).length - 1; i >= 0; i--) { const e = s.log[i]; if (e.type === 'status' && e.to === 'ordered') return String(e.t).slice(0, 10); }
+  return s.bought || String(s.log?.[0]?.t || '').slice(0, 10) || today();
+}
+function ordersDue() {
+  const t = dayNum(today());
+  return Object.values(state.spools).filter(s => s.status === 'ordered' && t - (dayNum(orderedSince(s)) ?? t) >= ORDER_WAIT_DAYS && !(s.askAfter && s.askAfter > today()));
+}
+function markArrived(list, note = 'Arrived') { list.forEach(s => { setStatus(s, 'new', note); delete s.askAfter; }); }
+let orderCheck = null, orderAskPending = false;
+function askOrders() {
+  orderAskPending = false;
+  if (PHONE || orderCheck) return;
+  const due = ordersDue();
+  if (!due.length) return;
+  if ($('#overlay').classList.contains('open')) { orderAskPending = true; return; }   // after the open dialog
+  const groups = new Map();
+  for (const s of due) {
+    const order = s.amz ? s.amz.split('|')[0] : '', since = orderedSince(s), key = `${s.fid}|${order || since}`;
+    if (!groups.has(key)) groups.set(key, { key, fid: s.fid, order, since, ids: [], on: true });
+    groups.get(key).ids.push(s.id);
+  }
+  orderCheck = { groups: [...groups.values()], armed: false, done: { yes: 0, no: 0, gone: 0 } };
+  openFid = null;
+  renderOrderCheck();
+  $('#overlay').classList.add('open');
+}
+function renderOrderCheck() {
+  const byId = Object.fromEntries(allFilaments().map(f => [f.id, f])), t = dayNum(today());
+  const g = orderCheck.groups, picked = g.filter(x => x.on), n = picked.reduce((a, x) => a + x.ids.length, 0);
+  $('#modal').innerHTML = `<div class="mustconfirm ordbox">
+    <h2>📦 Has this filament arrived?</h2>
+    <p class="muted" style="margin:0 0 8px">${g.length === 1 ? 'This has' : 'These have'} been on order for over a week. Tick the ones your answer is for; you’re asked about the rest next.</p>
+    <div class="list">${g.map(x => { const f = byId[x.fid]; if (!f) return ''; const days = t - (dayNum(x.since) ?? t);
+      return `<label class="it" style="cursor:pointer"><input type="checkbox" data-ocpick="${esc(x.key)}" ${x.on ? 'checked' : ''}>${itemSwatch(f, '')}<span class="grow"><b>${esc(f.color)}</b> <span class="muted">${esc(f.brand)} ${esc(f.line || f.type)} · ${x.ids.length} spool${x.ids.length === 1 ? '' : 's'}</span>
+        <br><span class="muted" style="font-size:12.5px">Ordered ${esc(fmtDate(x.since))} (${days} days ago)${x.order ? ` · Amazon order ${esc(x.order)}` : ''}</span></span></label>`; }).join('')}</div>
+    <div class="actions" style="flex-wrap:wrap;margin-top:12px">
+      <button class="btn primary" data-ocyes ${n ? '' : 'disabled'} title="Marks ${n === 1 ? 'it' : 'them'} Sealed (in stock)">Yes, it arrived</button>
+      <button class="btn" data-ocno ${n ? '' : 'disabled'} title="Asks again in a week">Not yet</button>
+      <span style="flex:1"></span>
+      <button class="btn danger" data-occancel ${n ? '' : 'disabled'}>${orderCheck.armed ? `Click again to remove ${n} spool${n === 1 ? '' : 's'} on order` : 'Order was cancelled'}</button>
+    </div></div>`;
+}
+function answerOrders(how) {
+  const picked = orderCheck.groups.filter(x => x.on), spools = picked.flatMap(x => x.ids).map(id => state.spools[id]).filter(Boolean);
+  if (!spools.length) return;
+  if (how === 'yes') { markArrived(spools, 'Arrived (answered the order check)'); orderCheck.done.yes += spools.length; }
+  else if (how === 'no') {
+    const next = new Date(Date.now() + ORDER_WAIT_DAYS * 864e5).toISOString().slice(0, 10);   // same calendar as today()
+    spools.forEach(s => { s.askAfter = next; logEv(s, 'ordercheck', { note: 'Not delivered yet: ask again ' + fmtDate(next) }); });
+    orderCheck.done.no += spools.length;
+  } else {
+    const gone = (state.amzCancelled ||= []);
+    spools.forEach(s => { if (s.amz && !gone.includes(s.amz)) gone.push(s.amz); if (s.src) state.deletedSrc.push(s.src); delete state.spools[s.id]; });
+    if (gone.length > 500) gone.splice(0, gone.length - 500);
+    orderCheck.done.gone += spools.length;
+  }
+  persist();
+  orderCheck.groups = orderCheck.groups.filter(x => !x.on);
+  orderCheck.groups.forEach(x => { x.on = true; });   // the rest are asked about next
+  orderCheck.armed = false;
+  if (orderCheck.groups.length) return renderOrderCheck();
+  const d = orderCheck.done; orderCheck = null;
+  closeModal();
+  toast([d.yes && `${d.yes} marked as sealed`, d.no && `${d.no} asked about again in a week`, d.gone && `${d.gone} cancelled spool${d.gone === 1 ? '' : 's'} removed`].filter(Boolean).join(' · '), 5000);
+}
+$('#overlay').addEventListener('click', e => {
+  if (!orderCheck) return;
+  const t = e.target;
+  if (t.closest('[data-ocyes]')) return answerOrders('yes');
+  if (t.closest('[data-ocno]')) return answerOrders('no');
+  if (t.closest('[data-occancel]')) { if (!orderCheck.armed) { orderCheck.armed = true; return renderOrderCheck(); } return answerOrders('gone'); }
+});
+$('#overlay').addEventListener('change', e => {
+  const k = e.target.dataset?.ocpick;
+  if (!orderCheck || k == null) return;
+  const g = orderCheck.groups.find(x => x.key === k); if (g) g.on = e.target.checked;
+  orderCheck.armed = false; renderOrderCheck();
+});
+// asked when this screen is showing: by itself when it opens showing, and by the app each time Filament is opened
+const screenShown = () => { try { return window.parent === window || window.parent.document.body.classList.contains('filament-open'); } catch { return true; } };
+window.__askOrders = () => askOrders();
+if (!PHONE) {
+  setTimeout(() => { if (screenShown()) askOrders(); }, 800);
+  setInterval(() => { if (screenShown() && !document.hidden) askOrders(); }, 6 * 3600e3);
+}
 
 render();
 startTagScanning();
