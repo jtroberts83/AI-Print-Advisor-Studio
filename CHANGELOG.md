@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.61.1
+- **Export for Bambu Lab printers: a model too big for the chosen printer is caught.** It used to export anyway, and
+  Bambu Studio and MakerWorld's upload check then rejected the file ("One of the plate is empty or has no object fully
+  inside it", or "Failed slicing the model"). Now the app says the model's size and what that printer can print, so
+  you can pick a bigger printer or scale it down.
+
 ## 2.61.0
 - **Amazon import: "Only show filament not already in my library".** A checkbox above the list of filament found in
   your Amazon orders hides the rows already in your library (added from that order before, or probably added by

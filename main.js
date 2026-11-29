@@ -1447,6 +1447,12 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
   try {
     progress(`Converting to the ${lib.machine} with ${lib.slicer.label}…`);
     const proj = await load3mf(u1.buffer);
+    // a model too big for the chosen printer: Bambu Studio (and MakerWorld's check) would refuse the plate as empty
+    const fit = analyzePlate(proj, plateIndex || 1, {}, { orient: false }).totals, M = lib.machineFacts();
+    if (!fit.fitsBuildVolume) {
+      throw new Error(`The model is ${Math.round(fit.sizeMm.x)} × ${Math.round(fit.sizeMm.y)} × ${Math.round(fit.sizeMm.z)} mm, too big for the ${lib.machine.replace(/ [\d.]+ nozzle$/, '')} (it prints up to ${M.bed.width} × ${M.bed.depth} × ${M.height} mm). `
+        + 'Pick a bigger printer, or scale the model down first. MakerWorld rejects a plate with nothing fully on it.');
+    }
     let base;
     try { base = await slicer.prepareBase(u1.buffer, proj, slots); how = 'converted by Bambu Studio'; }
     catch (e) { logLine('bambu export: conversion failed, using the built-in converter:', e.message); base = await slicer.nativeConvert(proj, slots, u1ps); how = 'converted by the app, saved by Bambu Studio'; }
