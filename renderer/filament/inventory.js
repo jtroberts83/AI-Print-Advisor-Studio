@@ -354,7 +354,7 @@ function render() {
   const stock = all.filter(s => IN_STOCK.has(s.status));
   const lowN = all.filter(s => lowLevel(s) > 0).length;
   const ordered = all.filter(s => s.status === 'ordered').length;
-  $('#stats').innerHTML = `<span><b>${stock.length}</b> spools</span><span><b>${fmtKg(stock.reduce((t, s) => t + s.rem, 0))}</b> on hand</span>${ordered ? `<span><b>${ordered}</b> on order</span>` : ''}`;
+  $('#stats').innerHTML = `<span><b>${stock.length}</b> spools</span><span><b>${fmtKg(stock.reduce((t, s) => t + s.rem, 0))}</b> on hand</span>${ordered ? `<button class="btn small primary" data-ordall title="Mark the filament on order as arrived (Sealed, in stock), or remove cancelled orders">📦 ${ordered} on order · Mark arrived…</button>` : ''}`;
   document.querySelectorAll('#tabs a').forEach(a => {
     a.classList.toggle('on', a.dataset.view === ui.view);
     if (a.dataset.view === 'dashboard') a.innerHTML = 'Dashboard' + (lowN ? `<span class="pill">${lowN}</span>` : '');
@@ -608,7 +608,7 @@ function renderDashboard(fil) {
         </div>
         ${lowFids.length ? `<button class="btn small" style="margin-top:8px" data-price-check-low="${esc(lowFids.join(' '))}">Check prices for ${lowFids.length} running low</button>` : ''}</div>
       <div class="panel"><h3>Running low <small>· ${low.length}</small></h3><div class="list">${low.length ? low.map(s => listItem(s, `<span class="badge ${lowLevel(s) === 2 ? 'crit' : 'warn'}">${s.rem} g</span>`)).join('') : '<span class="muted">Nothing is running low. Weigh opened spools to keep this accurate.</span>'}</div></div>
-      ${ordered.length ? `<div class="panel"><h3>On order <small>· ${ordered.length}</small></h3><div class="list">${ordered.map(s => listItem(s, `<button class="btn small" data-arrived="${s.id}">Arrived</button>`)).join('')}</div></div>` : ''}
+      ${ordered.length ? `<div class="panel"><h3>On order <small>· ${ordered.length}</small>${ordered.length > 1 ? ` <button class="btn small primary" style="float:right" data-ordall title="Pick which arrived: all are ticked">📦 Mark arrived…</button>` : ''}</h3><div class="list">${ordered.map(s => listItem(s, `<button class="btn small" data-arrived="${s.id}">Arrived</button>`)).join('')}</div></div>` : ''}
       <div class="panel"><h3>Recent activity</h3><div class="list">${recent.length ? recent.map(({ e, s }) => listItem(s, `<span class="muted" style="font-size:12px">${esc(evText(e))} · ${fmtDT(e.t)}</span>`)).join('') : '<span class="muted">Changes you make (status, weigh-ins, moves) show up here.</span>'}</div></div>
     </div>`;
 }
@@ -1114,6 +1114,7 @@ function closeModal() {
   tagWrite = null;
   $('#overlay').classList.remove('open'); openFid = null; openPanel = null; tagScan = null; scannedSid = null;
   if (reloadPending) setTimeout(() => reloadInventory(), 0);
+  if (orderCheck && orderCheck.manual) orderCheck = null;
   if (orderAskPending) setTimeout(() => askOrders(), 300);
   if (shot) { shot.urls.forEach(u => URL.revokeObjectURL(u)); if (shot.amazon && /reading/.test(shot.amazon.phase)) api.amazonCancel?.(); shot = null; }
   render();
@@ -2508,19 +2509,21 @@ function ordersDue() {
 }
 function markArrived(list, note = 'Arrived') { list.forEach(s => { setStatus(s, 'new', note); delete s.askAfter; }); }
 let orderCheck = null, orderAskPending = false;
-function askOrders() {
-  orderAskPending = false;
-  if (PHONE || orderCheck) return;
-  const due = ordersDue();
-  if (!due.length) return;
-  if ($('#overlay').classList.contains('open')) { orderAskPending = true; return; }   // after the open dialog
+// manual: opened from a "Mark arrived" button: every spool on order, all ticked, closes like any window
+function askOrders(manual = false) {
+  if (!manual) orderAskPending = false;
+  if (manual) { if (orderCheck && !orderCheck.manual) return; orderCheck = null; }
+  else if (PHONE || orderCheck) return;
+  const due = manual ? Object.values(state.spools).filter(s => s.status === 'ordered') : ordersDue();
+  if (!due.length) return manual ? toast('Nothing is on order') : undefined;
+  if (!manual && $('#overlay').classList.contains('open')) { orderAskPending = true; return; }   // after the open dialog
   const groups = new Map();
   for (const s of due) {
     const order = s.amz ? s.amz.split('|')[0] : '', since = orderedSince(s), key = `${s.fid}|${order || since}`;
     if (!groups.has(key)) groups.set(key, { key, fid: s.fid, order, since, ids: [], on: true });
     groups.get(key).ids.push(s.id);
   }
-  orderCheck = { groups: [...groups.values()], armed: false, done: { yes: 0, no: 0, gone: 0 } };
+  orderCheck = { manual, groups: [...groups.values()].sort((a, b) => a.since.localeCompare(b.since)), armed: false, done: { yes: 0, no: 0, gone: 0 } };
   openFid = null;
   renderOrderCheck();
   $('#overlay').classList.add('open');
@@ -2528,15 +2531,17 @@ function askOrders() {
 function renderOrderCheck() {
   const byId = Object.fromEntries(allFilaments().map(f => [f.id, f])), t = dayNum(today());
   const g = orderCheck.groups, picked = g.filter(x => x.on), n = picked.reduce((a, x) => a + x.ids.length, 0);
-  $('#modal').innerHTML = `<div class="mustconfirm ordbox">
-    <h2>📦 Has this filament arrived?</h2>
-    <p class="muted" style="margin:0 0 8px">${g.length === 1 ? 'This has' : 'These have'} been on order for over a week. Tick the ones your answer is for; you’re asked about the rest next.</p>
+  const man = orderCheck.manual, allOn = g.every(x => x.on);
+  $('#modal').innerHTML = `${man ? '<button class="x" data-close aria-label="Close">×</button>' : ''}<div class="${man ? '' : 'mustconfirm '}ordbox">
+    <h2>📦 ${man ? 'Filament on order' : 'Has this filament arrived?'}</h2>
+    <p class="muted" style="margin:0 0 8px">${man ? `Tick the ones that arrived and click <b>Mark arrived</b>: they become Sealed (in stock). All ${g.length === 1 ? 'is' : 'are'} ticked.` : `${g.length === 1 ? 'This has' : 'These have'} been on order for over a week. Tick the ones your answer is for; you’re asked about the rest next.`}</p>
+    ${g.length > 1 ? `<label style="font-size:13.5px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" data-ocall ${allOn ? 'checked' : ''}> Tick all</label>` : ''}
     <div class="list">${g.map(x => { const f = byId[x.fid]; if (!f) return ''; const days = t - (dayNum(x.since) ?? t);
       return `<label class="it" style="cursor:pointer"><input type="checkbox" data-ocpick="${esc(x.key)}" ${x.on ? 'checked' : ''}>${itemSwatch(f, '')}<span class="grow"><b>${esc(f.color)}</b> <span class="muted">${esc(f.brand)} ${esc(f.line || f.type)} · ${x.ids.length} spool${x.ids.length === 1 ? '' : 's'}</span>
         <br><span class="muted" style="font-size:12.5px">Ordered ${esc(fmtDate(x.since))} (${days} days ago)${x.order ? ` · Amazon order ${esc(x.order)}` : ''}</span></span></label>`; }).join('')}</div>
     <div class="actions" style="flex-wrap:wrap;margin-top:12px">
-      <button class="btn primary" data-ocyes ${n ? '' : 'disabled'} title="Marks ${n === 1 ? 'it' : 'them'} Sealed (in stock)">Yes, it arrived</button>
-      <button class="btn" data-ocno ${n ? '' : 'disabled'} title="Asks again in a week">Not yet</button>
+      <button class="btn primary" data-ocyes ${n ? '' : 'disabled'} title="Marks ${n === 1 ? 'it' : 'them'} Sealed (in stock)">${man ? `📦 Mark ${n} spool${n === 1 ? '' : 's'} arrived` : 'Yes, it arrived'}</button>
+      ${man ? '<button class="btn" data-close>Close</button>' : `<button class="btn" data-ocno ${n ? '' : 'disabled'} title="Asks again in a week">Not yet</button>`}
       <span style="flex:1"></span>
       <button class="btn danger" data-occancel ${n ? '' : 'disabled'}>${orderCheck.armed ? `Click again to remove ${n} spool${n === 1 ? '' : 's'} on order` : 'Order was cancelled'}</button>
     </div></div>`;
@@ -2555,9 +2560,9 @@ function answerOrders(how) {
     if (gone.length > 500) gone.splice(0, gone.length - 500);
     orderCheck.done.gone += spools.length;
   }
-  persist();
+  persist(); render();
   orderCheck.groups = orderCheck.groups.filter(x => !x.on);
-  orderCheck.groups.forEach(x => { x.on = true; });   // the rest are asked about next
+  if (!orderCheck.manual) orderCheck.groups.forEach(x => { x.on = true; });   // the rest are asked about next
   orderCheck.armed = false;
   if (orderCheck.groups.length) return renderOrderCheck();
   const d = orderCheck.done; orderCheck = null;
@@ -2572,6 +2577,7 @@ $('#overlay').addEventListener('click', e => {
   if (t.closest('[data-occancel]')) { if (!orderCheck.armed) { orderCheck.armed = true; return renderOrderCheck(); } return answerOrders('gone'); }
 });
 $('#overlay').addEventListener('change', e => {
+  if (orderCheck && e.target.matches('[data-ocall]')) { orderCheck.groups.forEach(x => { x.on = e.target.checked; }); orderCheck.armed = false; return renderOrderCheck(); }
   const k = e.target.dataset?.ocpick;
   if (!orderCheck || k == null) return;
   const g = orderCheck.groups.find(x => x.key === k); if (g) g.on = e.target.checked;
@@ -2580,6 +2586,7 @@ $('#overlay').addEventListener('change', e => {
 // asked when this screen is showing: by itself when it opens showing, and by the app each time Filament is opened
 const screenShown = () => { try { return window.parent === window || window.parent.document.body.classList.contains('filament-open'); } catch { return true; } };
 window.__askOrders = () => askOrders();
+document.addEventListener('click', e => { if (e.target.closest('[data-ordall]')) askOrders(true); });
 if (!PHONE) {
   setTimeout(() => { if (screenShown()) askOrders(); }, 800);
   setInterval(() => { if (screenShown() && !document.hidden) askOrders(); }, 6 * 3600e3);

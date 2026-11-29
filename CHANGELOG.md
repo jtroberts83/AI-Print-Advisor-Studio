@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.62.1
+- **Mark all filament on order as arrived, from one button.** The top of the Filament screen now shows **📦 N on
+  order · Mark arrived…** whenever something is on order (also on the Dashboard's On order list). It lists every
+  spool on order, all ticked (with **Tick all**); untick any that haven't come and click **📦 Mark N spools arrived**
+  to make them Sealed (in stock). **Order was cancelled** is there too.
+
 ## 2.62.0
 - **Filament from Amazon: a summary of what was added.** After **Add checked filament**, a window lists each filament
   added, how many spools, whether they're Sealed or On order, and which are new to your library. It stays open until
