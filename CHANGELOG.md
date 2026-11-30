@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.63.0
+- **🌀 Fuzzy skin preview.** A new button above the 3D view opens a window for trying Snapmaker Orca's fuzzy skin before
+  you print. You can change all of its settings: where it goes, noise type, thickness, point distance, feature size,
+  octaves, persistence, mode and first layer. There are three ways to see the result:
+  - **On your model**: the texture is shaded onto the walls. Top and bottom surfaces stay smooth, and with "Contour"
+    the walls of holes do too.
+  - **Close-up sample**: a 20 mm block built layer by layer the way Orca makes fuzzy skin.
+  - **Real slice**: Orca slices the model and you see its actual outer walls, line by line, at any height.
+- **Use these settings** puts the fuzzy skin settings into the changes, so saving, sending and Compare slices all use
+  them. Arachne is switched on when the mode needs it. The main 3D view shows the fuzzy skin the model will print with.
+
 ## 2.62.1
 - **Mark all filament on order as arrived, from one button.** The top of the Filament screen now shows **📦 N on
   order · Mark arrived…** whenever something is on order (also on the Dashboard's On order list). It lists every

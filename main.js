@@ -2956,6 +2956,29 @@ ipcMain.handle('chat-answer', async (_e, { id, text }) => { await S.ready;
 ipcMain.handle('open-folder', (_e, p) => shell.openPath(p));
 
 // rows for settings coming from elsewhere (the troubleshooter), against the currently prepared project
+// ---------- fuzzy skin: the settings the file has now, and the real slice's outer walls (src/fuzzy.js) ----------
+const FuzzyG = require('./src/fuzzy');
+const FUZZY_SETTING_KEYS = ['fuzzy_skin', 'fuzzy_skin_thickness', 'fuzzy_skin_point_distance', 'fuzzy_skin_first_layer', 'fuzzy_skin_mode', 'fuzzy_skin_noise_type', 'fuzzy_skin_scale', 'fuzzy_skin_octaves', 'fuzzy_skin_persistence'];
+ipcMain.handle('fuzzy-info', async () => { await S.ready;
+  const s = (S.base && S.base.settings) || {}, f = (v) => (Array.isArray(v) ? v[0] : v);
+  return { current: Object.fromEntries(FUZZY_SETTING_KEYS.filter(k => s[k] != null).map(k => [k, String(f(s[k]))])),
+    layer_height: f(s.layer_height), first_layer: f(s.initial_layer_print_height), outer_width: f(s.outer_wall_line_width), line_width: f(s.line_width),
+    nozzle: f(s.nozzle_diameter), wall_generator: f(s.wall_generator) };
+});
+// slices the plate with the settings given (the recommended ones plus the fuzzy skin being tried) and keeps its outer
+// walls; returns the layers around height z (the middle of the model at first)
+ipcMain.handle('fuzzy-slice', async (_e, { plateIndex, changes, objectChanges, rotations, z }) => { await S.ready;
+  if (S.base) assertRightPrinter();
+  if (!S.slicer || !S.slicer.available) throw new Error('Set the Snapmaker Orca location in Settings to slice.');
+  progress('Slicing the model with these fuzzy skin settings…');
+  const r = await sliceVariant(plateIndex, { changes: changes || [], objectChanges: objectChanges || null, rotations: rotations || {} });
+  if (!S.fuzzyWalls || S.fuzzyWalls.path !== r.gcodePath) S.fuzzyWalls = { path: r.gcodePath, walls: FuzzyG.outerWalls(await fs.readFile(r.gcodePath, 'utf8')) };
+  const L = S.fuzzyWalls.walls.layers;
+  if (!L.length) throw new Error('The slice has no outer walls to show.');
+  const zMin = L[0].z, zMax = L[L.length - 1].z;
+  return { zMin, zMax, band: FuzzyG.wallBand(S.fuzzyWalls.walls, z == null ? (zMin + zMax) / 2 : z), timeSeconds: r.timeSeconds, corrections: r.corrections || [] };
+});
+ipcMain.handle('fuzzy-band', async (_e, { z }) => { if (!S.fuzzyWalls) throw new Error('Slice it first.'); return FuzzyG.wallBand(S.fuzzyWalls.walls, z); });
 ipcMain.handle('rows-for', async (_e, settings) => { await S.ready; return buildRows({ settings }, [], (S.base && S.base.settings) || {}).rows; });
 
 ipcMain.handle('history-list', async () => { await S.ready;

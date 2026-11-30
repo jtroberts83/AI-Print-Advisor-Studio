@@ -142,6 +142,26 @@ You get a list of changes. Each row says **what changes**, **from what to what**
 - **One plate's recommendations** only change the objects on that plate when you save; the other plates keep their settings. A few settings can't be set per object in Orca (filament temperatures, first-layer height, prime tower); those apply to the whole file, and the app tells you.
 - **Analyze all objects (N)** (under Get recommended settings) asks the AI about every *different* object on its own: copies and near-identical objects are analyzed once and get the same settings. It first shows how many requests that is and roughly what it costs. Afterwards, click an object to see and edit its settings. Settings that must be the same for a whole plate are listed once; if objects disagree, pick the value. **Save as 3MF** saves every object's settings in one file (in Orca you'll see them on each object: right-click → its settings).
 
+### Fuzzy skin: see it before you print
+
+**Fuzzy skin** makes the outer walls rough and textured: the nozzle moves in and out a little along each wall. It hides layer lines and the seam and gives a grip. Click **🌀 Fuzzy skin** above the 3D view to try it.
+
+- **On your model**: the model with the texture on its walls. Scroll in close, because the bumps are a fraction of a millimetre. Top and bottom surfaces stay smooth, as they print.
+- **Close-up sample**: a small 20 mm block with a hole, built layer by layer the way Snapmaker Orca makes fuzzy skin, with your layer height and line width. Drag to turn it.
+- **Real slice**: slices your model in Snapmaker Orca with these settings and shows its real outer walls up close, line by line. Move **Height** to look at another part. It takes as long as a normal slice.
+
+The settings are Orca's own:
+- **Where** it goes: the outside only, the outside and holes, or all walls.
+- **Noise type**: Classic random bumps, smooth Perlin, clumpy Billow, sharp Ridged, or stone-like Voronoi.
+- **Thickness**, **Point distance** and **Feature size**.
+- **Octaves** and **Persistence**.
+- **Mode**: Displacement, Extrusion or Combined.
+- **First layer**: on or off.
+
+**Use these settings** adds them to the changes, so **Save as 3MF**, **Send to printer** and **Compare slices** use them. Extrusion and Combined need the Arachne wall generator, so that is switched on too. The main 3D view then shows the texture, and the 🌀 button is highlighted while fuzzy skin is on.
+
+Fuzzy skin makes the outside slightly bigger. For parts that must fit together, the window warns you.
+
 ## 8. Compare versions
 
 Open the **Compare slices** tab, tick the versions you want (Original, Recommended, Finest, Fine, Fast, Fastest), and click **Slice and compare**.

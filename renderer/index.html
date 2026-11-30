@@ -152,6 +152,7 @@
           </div>
           <div class="segmented" aria-label="Look">
             <button id="spinBtn" aria-pressed="false" title="Turn the model slowly under the lights, from different angles, to see how the filament finishes catch the light (drag the view to stop)">⟳ Spin</button>
+            <button id="fuzzyBtn" aria-pressed="false" title="Fuzzy skin: see the rough, textured walls it prints, try its settings on your model, on a close-up sample and in a real slice">🌀 Fuzzy skin</button>
             <button id="nightBtn" class="hidden" aria-pressed="false" title="Turn the lights off to see the glow-in-the-dark filament glow">☾ Lights off</button>
           </div>
         </div>
@@ -782,6 +783,59 @@
       <div class="rx-big hidden" id="rxBig">
         <div class="rx-big-head"><button class="btn ghost" id="rxBigBack">← All schemes</button><h3 id="rxBigTitle"></h3><span class="hint">Drag to rotate, scroll to zoom</span></div>
         <div class="rx-big-body"><div class="rx-big-view" id="rxBigView"></div><div class="rx-big-side" id="rxBigSide"></div></div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="fuzzyDialog" class="fuzzy">
+    <div class="sd-head"><h2>🌀 Fuzzy skin</h2>
+      <div class="segmented" role="radiogroup" aria-label="What to show">
+        <button role="radio" aria-checked="true" data-fzview="model" title="Your model in the 3D view with the texture on its walls (zoom in to see it)">On your model</button>
+        <button role="radio" aria-checked="false" data-fzview="sample" title="A small 20 mm block with a hole, printed layer by layer with these settings, at real size">Close-up sample</button>
+        <button role="radio" aria-checked="false" data-fzview="slice" title="Your model sliced by Snapmaker Orca with these settings: its real outer walls, line by line">Real slice</button>
+      </div>
+      <button class="btn ghost" id="fzClose">Close</button></div>
+    <div class="fz-body">
+      <div class="fz-side rx-controls">
+        <p class="hint">Fuzzy skin shakes the nozzle in and out along the outer walls, so they print rough and textured. It hides layer lines and the seam, and gives a grip. Top and bottom surfaces stay smooth.</p>
+        <label class="field"><span>Fuzzy skin</span><select id="fzWhere">
+          <option value="none">Off</option>
+          <option value="external">Contour: the outside only</option>
+          <option value="all">Contour and holes</option>
+          <option value="allwalls">All walls (the inner ones too)</option></select></label>
+        <label class="field"><span>Noise type</span><select id="fzNoise">
+          <option value="classic">Classic: random bumps</option>
+          <option value="perlin">Perlin: smooth, flowing</option>
+          <option value="billow">Billow: soft and clumpy</option>
+          <option value="ridgedmulti">Ridged: sharp ridges</option>
+          <option value="voronoi">Voronoi: flat cells, like stone</option></select></label>
+        <label class="field" title="How far the nozzle moves in and out. Keep it below the outer wall's line width."><span>Thickness <output id="fzThickV"></output></span><input type="range" id="fzThick" min="0.05" max="1" step="0.01"></label>
+        <label class="field" title="How far apart the bumps are along the wall"><span>Point distance <output id="fzDistV"></output></span><input type="range" id="fzDist" min="0.1" max="2" step="0.05"></label>
+        <div id="fzCoherent">
+          <label class="field" title="How big the pattern's features are"><span>Feature size <output id="fzScaleV"></output></span><input type="range" id="fzScale" min="0.2" max="20" step="0.1"></label>
+          <label class="field" id="fzOctRow" title="More octaves add finer detail on top of the pattern"><span>Octaves <output id="fzOctV"></output></span><input type="range" id="fzOct" min="1" max="10" step="1"></label>
+          <label class="field" id="fzPersRow" title="How strong the finer detail is: lower is smoother"><span>Persistence <output id="fzPersV"></output></span><input type="range" id="fzPers" min="0.05" max="1" step="0.05"></label>
+        </div>
+        <label class="field"><span>Mode</span><select id="fzMode">
+          <option value="displacement">Displacement: the nozzle moves sideways</option>
+          <option value="extrusion">Extrusion: the line gets thicker and thinner</option>
+          <option value="combined">Combined: both</option></select></label>
+        <label class="fz-check"><input type="checkbox" id="fzFirst"> Also on the first layer</label>
+        <p class="hint" id="fzNote"></p>
+        <div class="row-btns"><button class="btn primary" id="fzUse" title="Adds these settings to the changes, so Save as 3MF, Send to printer and Compare slices use them">Use these settings</button> <button class="btn ghost" id="fzReset">Undo my changes here</button></div>
+      </div>
+      <div class="fz-main">
+        <div class="fz-view">
+          <div class="fz-pane" id="fzModelPane"></div>
+          <div class="fz-pane hidden" id="fzBeadPane"></div>
+          <div class="fz-empty hidden" id="fzEmpty"></div>
+          <div class="fz-cap" id="fzCap"></div>
+        </div>
+        <div class="fz-slicebar hidden" id="fzSliceBar">
+          <button class="btn primary" id="fzSlice">Slice with these settings</button>
+          <label class="fz-height hidden" id="fzHeightRow">Height <input type="range" id="fzHeight" min="0" max="100" step="0.1"> <output id="fzHeightV"></output></label>
+          <span class="hint" id="fzSliceNote"></span>
+        </div>
       </div>
     </div>
   </dialog>

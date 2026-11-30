@@ -6,6 +6,7 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 
 - **3D preview**: turn and zoom the model, see it in its filament colors.
 - **Filament finishes**: silk, matte, translucent, glow in the dark, chrome and galaxy looks, with ⟳ Spin and ☾ Lights off.
+- **Fuzzy skin preview**: try Orca's fuzzy skin settings on the model in 3D, on a close-up sample made the way Orca makes it, and in a real slice of the model's outer walls; add them to the changes in one click.
 - **See it in place**: the model at true size in 10 built settings (garden, shelf, mantel, porch, Thanksgiving, Christmas, desk, kitchen, Halloween, kids' room) with day / evening / night lighting, 8 real photo settings, or your own photo; 📷 save a picture.
 - **Overhang view**: red where the model would print over thin air, orange where it's borderline.
 - **Measurements**: size in mm and inches, volume, overhang area, how much touches the bed, how stable it is, number of colors, flat tops.

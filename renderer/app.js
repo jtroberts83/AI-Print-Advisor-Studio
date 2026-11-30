@@ -2,6 +2,7 @@ import { ModelViewer, FINISH_CODES } from './viewer.js';
 import { GcodePreview } from './gcode-preview.js';
 import { BUILT } from './scenes/built.js';
 import { createGlossary } from './glossary.js';
+import { FUZZY_DEFAULTS, FUZZY_KEYS, modeAmp, sampleLayers, sampleTop, beadGeometry, BeadView } from './fuzzy.js';
 
 const api = window.advisor;
 const $ = (id) => document.getElementById(id);
@@ -1217,6 +1218,7 @@ async function loadPlate() {
   state.slots.sort((x, y) => x.slot - y.slot);
   renderMaterials();
   viewer.load(a.preview);
+  syncFuzzy();
   const notes = [];
   if (a.totals.parkedObjects) notes.push(`${a.totals.parkedObjects} object${a.totals.parkedObjects === 1 ? '' : 's'} parked off the plate ${a.totals.parkedObjects === 1 ? 'is' : 'are'} ignored, as in Orca.`);
   if (a.totals.previewSimplified) notes.push('Preview simplified for speed. Measurements use the full mesh.');
@@ -1491,6 +1493,214 @@ function filamentLooks(slots = state.slots) {
   return { colors, sparkle, finish };
 }
 function pushColors(v = viewer) { const L = filamentLooks(); v.setFilamentColors(L.colors, L.sparkle, L.finish); updateNightBtn(); }
+// ---------- Fuzzy skin: try it on the model, on a close-up sample and in a real slice (renderer/fuzzy.js) ----------
+// The main 3D view always shows the fuzzy skin the model will print with (the file's own settings with the checked
+// changes on top). The Fuzzy skin window tries other settings: on the model, on a small sample printed layer by layer
+// the way Orca does it, and in a real Snapmaker Orca slice of the model (its outer walls, line by line). "Use these
+// settings" puts them into the changes, so saving, sending and Compare slices use them.
+const FZ = { info: null, infoFor: null, cfg: null, start: null, view: 'model', mv: null, mvFor: null, bv: null, sampleShown: false, slice: null, sliceKey: null, sliceZ: null };
+const fzNum = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
+function fzNorm(o) {
+  const c = { ...FUZZY_DEFAULTS };
+  for (const [k, v] of Object.entries(o || {})) {
+    if (!FUZZY_KEYS.includes(k) || v == null) continue;
+    const d = FUZZY_DEFAULTS[k];
+    c[k] = typeof d === 'boolean' ? (v === true || v === 1 || /^(1|true)$/i.test(String(v))) : typeof d === 'number' ? fzNum(v, d) : String(v);
+  }
+  return c;
+}
+async function fzInfo() {
+  if (!state.file) return null;
+  if (FZ.infoFor !== state.file) {
+    FZ.infoFor = state.file; FZ.info = null;
+    try { FZ.info = await api.fuzzyInfo(); } catch { FZ.info = { current: {} }; }
+  }
+  return FZ.info;
+}
+// the checked changes (each object has its own settings in "Analyze all objects": the plate's then stay as saved)
+const fzChanges = () => (state.result && !state.objects && document.querySelector('#resultsBody .setting') ? selectedChanges() : []);
+function fuzzyNow() {
+  const c = { ...((FZ.info && FZ.info.current) || {}) };
+  for (const ch of fzChanges()) if (FUZZY_KEYS.includes(ch.key)) c[ch.key] = ch.value;
+  return fzNorm(c);
+}
+// layer heights and the outer wall's line width (a width in % is of the nozzle; 0 = the default line width)
+function fzPrint() {
+  const i = FZ.info || {}, ch = Object.fromEntries(fzChanges().map(c => [c.key, c.value]));
+  const noz = fzNum(i.nozzle, 0.4);
+  const width = (v) => { const s = String(v ?? '').trim(); const n = parseFloat(s); return !Number.isFinite(n) || n <= 0 ? 0 : /%$/.test(s) ? noz * n / 100 : n; };
+  const lh = fzNum(ch.layer_height ?? i.layer_height, 0.2);
+  return { layer_height: lh, first_layer: fzNum(ch.initial_layer_print_height ?? i.first_layer, lh),
+    width: width(ch.outer_wall_line_width ?? i.outer_width) || width(ch.line_width ?? i.line_width) || noz * 1.05 };
+}
+// (a function, not a debounce(): other parts of the app call it before this part of the file has run)
+var fzSyncTimer = null;
+function syncFuzzy() { clearTimeout(fzSyncTimer); fzSyncTimer = setTimeout(syncFuzzyNow, 150); }
+async function syncFuzzyNow() {
+  if (!state.analysis) return;
+  await fzInfo();
+  const cfg = fuzzyNow();
+  viewer.setFuzzy(cfg, fzPrint());
+  $('fuzzyBtn').setAttribute('aria-pressed', String(cfg.fuzzy_skin !== 'none'));
+}
+
+const FZ_SLIDERS = [['fzThick', 'fuzzy_skin_thickness', 'mm'], ['fzDist', 'fuzzy_skin_point_distance', 'mm'], ['fzScale', 'fuzzy_skin_scale', 'mm'], ['fzOct', 'fuzzy_skin_octaves', ''], ['fzPers', 'fuzzy_skin_persistence', '']];
+function fzToForm() {
+  const c = FZ.cfg;
+  $('fzWhere').value = c.fuzzy_skin; $('fzNoise').value = c.fuzzy_skin_noise_type; $('fzMode').value = c.fuzzy_skin_mode; $('fzFirst').checked = !!c.fuzzy_skin_first_layer;
+  for (const [id, k] of FZ_SLIDERS) $(id).value = c[k];
+  fzLabels();
+}
+function fzLabels() {
+  const c = FZ.cfg;
+  for (const [id, k, unit] of FZ_SLIDERS) $(id + 'V').textContent = `${+(+c[k]).toFixed(k === 'fuzzy_skin_octaves' ? 0 : 2)}${unit ? ' ' + unit : ''}`;
+  const t = c.fuzzy_skin_noise_type, off = c.fuzzy_skin === 'none';
+  $('fzCoherent').classList.toggle('hidden', t === 'classic');
+  $('fzOctRow').classList.toggle('hidden', t === 'voronoi');
+  $('fzPersRow').classList.toggle('hidden', t === 'voronoi' || t === 'ridgedmulti');
+  $('fuzzyDialog').querySelectorAll('.fz-side select:not(#fzWhere), .fz-side input').forEach(el => { el.disabled = off; });
+  const p = fzPrint(), notes = [];
+  if (off) notes.push('Fuzzy skin is off. Pick where it goes to try it.');
+  else {
+    if (c.fuzzy_skin_thickness > p.width) notes.push(`Thicker than the outer wall’s line (${p.width.toFixed(2)} mm): Orca advises keeping it below, or the wall can get gaps.`);
+    if (c.fuzzy_skin_mode !== 'displacement' && FZ.info && FZ.info.wall_generator !== 'arachne') notes.push('Extrusion and Combined need the Arachne wall generator: <b>Use these settings</b> switches it on too.');
+    if (c.fuzzy_skin === 'allwalls') notes.push('The inner walls get it too. That doesn’t show on the outside, but it makes the print slower.');
+    if ($('fitTogether') && $('fitTogether').checked) notes.push(`These parts fit together: fuzzy skin makes the outside up to ${(+c.fuzzy_skin_thickness * modeAmp(c.fuzzy_skin_mode)).toFixed(2)} mm bigger, which can make them too tight.`);
+  }
+  if (state.objects) notes.push('Each object has its own settings here, so these can’t be added to them. Try them here, then set them in Orca.');
+  $('fzNote').innerHTML = notes.join('<br>');
+  $('fzUse').disabled = !!state.objects;
+}
+function fzFromForm() {
+  const c = FZ.cfg;
+  c.fuzzy_skin = $('fzWhere').value; c.fuzzy_skin_noise_type = $('fzNoise').value; c.fuzzy_skin_mode = $('fzMode').value; c.fuzzy_skin_first_layer = $('fzFirst').checked;
+  for (const [id, k] of FZ_SLIDERS) c[k] = +$(id).value;
+  fzLabels(); fzRefresh();
+}
+const fzColor = () => { const L = filamentLooks(), used = (state.analysis && state.analysis.totals.extrudersUsed) || [1]; return L.colors[used[0]] || '#cfcfcf'; };
+const fzRefresh = debounce(() => fzShowView(FZ.view, false), 120);
+
+function fzShowView(view, fit = true) {
+  FZ.view = view;
+  document.querySelectorAll('[data-fzview]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.fzview === view)));
+  $('fzModelPane').classList.toggle('hidden', view !== 'model');
+  $('fzBeadPane').classList.toggle('hidden', view === 'model');
+  $('fzSliceBar').classList.toggle('hidden', view !== 'slice');
+  $('fzEmpty').classList.add('hidden');
+  const p = fzPrint();
+  if (view === 'model') {
+    if (!FZ.mv) FZ.mv = new ModelViewer($('fzModelPane'));
+    if (FZ.mvFor !== state.analysis) { FZ.mv.load(state.analysis.preview); FZ.mvFor = state.analysis; }
+    pushColors(FZ.mv);
+    FZ.mv.setFuzzy(FZ.cfg, p);
+    $('fzCap').textContent = FZ.cfg.fuzzy_skin === 'none' ? 'Your model, without fuzzy skin.' : 'Your model with this fuzzy skin on its walls. Scroll to zoom in close: the bumps are a fraction of a millimetre. For the real thing, see Real slice.';
+  } else if (view === 'sample') {
+    if (!FZ.bv) FZ.bv = new BeadView($('fzBeadPane'));
+    const s = sampleLayers(FZ.cfg, p), col = fzColor();
+    FZ.bv.show([{ geometry: beadGeometry(s.layers), color: col }, { geometry: sampleTop(s), color: col }], fit && !FZ.sampleShown);
+    FZ.sampleShown = true; FZ.beadShows = 'sample';
+    $('fzCap').textContent = `A 20 mm block with a 9 mm hole, ${s.top.toFixed(1)} mm tall: ${s.layers.length} layers of ${p.layer_height} mm, ${p.width.toFixed(2)} mm lines, made the way Snapmaker Orca makes fuzzy skin. Drag to turn it, scroll to zoom.`;
+  } else {
+    if (!FZ.bv) FZ.bv = new BeadView($('fzBeadPane'));
+    const stale = FZ.slice && FZ.sliceKey !== fzSliceKey();
+    $('fzSlice').textContent = FZ.slice ? 'Slice again with these settings' : 'Slice with these settings';
+    $('fzSlice').disabled = !state.info.available || FZ.cfg.fuzzy_skin === 'none';
+    $('fzSliceNote').textContent = !state.info.available ? 'Set the Snapmaker Orca location in Settings to slice.' : stale ? 'The settings changed since this slice.' : '';
+    if (!FZ.slice) {
+      if (FZ.bv) FZ.bv.show([]);
+      $('fzEmpty').classList.remove('hidden');
+      $('fzEmpty').innerHTML = '<p>Slices your model in Snapmaker Orca with these settings (and the checked changes), then shows its real outer walls up close, line by line. It takes as long as a normal slice.</p>';
+      $('fzCap').textContent = '';
+    } else if (FZ.beadShows !== 'slice' || fit) fzDrawBand(FZ.slice.band, true);
+  }
+}
+function fzDrawBand(band, fit) {
+  FZ.slice.band = band; FZ.beadShows = 'slice';
+  FZ.bv.show([{ geometry: beadGeometry(band.layers), color: fzColor() }], fit);
+  const n = band.layers.length;
+  $('fzCap').textContent = `Snapmaker Orca’s outer walls from ${band.from.toFixed(1)} to ${band.to.toFixed(1)} mm up (${n} layer${n === 1 ? '' : 's'}). Drag to turn, scroll to zoom. Move Height to see another part.`;
+}
+const fzSliceKey = () => JSON.stringify([FZ.cfg, state.plateIndex, state.rotations, state.result ? recChanges() : null]);
+// the settings to add: those that differ from the file's (fuzzy skin itself always), and Arachne when the mode needs it
+function fzChangeList() {
+  const cur = fzNorm((FZ.info && FZ.info.current) || {}), c = FZ.cfg, out = [];
+  const val = (k) => (typeof FUZZY_DEFAULTS[k] === 'boolean' ? (c[k] ? '1' : '0') : String(c[k]));
+  for (const k of FUZZY_KEYS) if (k === 'fuzzy_skin' || String(cur[k]) !== String(c[k])) out.push({ key: k, value: val(k) });
+  if (c.fuzzy_skin !== 'none' && c.fuzzy_skin_mode !== 'displacement' && FZ.info && FZ.info.wall_generator !== 'arachne') out.push({ key: 'wall_generator', value: 'arachne', reason: 'Fuzzy skin’s Extrusion and Combined modes need the Arachne wall generator.' });
+  return out;
+}
+async function fzRunSlice() {
+  const rec = state.result ? recChanges() : { changes: [], objectChanges: null };
+  const mine = fzChangeList(), keys = new Set(mine.map(c => c.key));
+  const changes = [...rec.changes.filter(c => !keys.has(c.key)), ...mine.map(({ key, value }) => ({ key, value }))];
+  const key = fzSliceKey();
+  $('fzSlice').disabled = true; $('fzSliceNote').textContent = 'Slicing in Snapmaker Orca…';
+  $('fzEmpty').classList.add('hidden');
+  try {
+    const r = await withBusy('fuzzy', 'Slicing with fuzzy skin…', () => api.fuzzySlice({ plateIndex: state.plateIndex, changes, objectChanges: rec.objectChanges, rotations: state.rotations, z: FZ.sliceZ }));
+    FZ.slice = r; FZ.sliceKey = key;
+    const h = $('fzHeight');
+    h.min = r.zMin; h.max = r.zMax; h.value = (r.band.from + r.band.to) / 2;
+    $('fzHeightV').textContent = `${(+h.value).toFixed(1)} mm`;
+    $('fzHeightRow').classList.remove('hidden');
+    if (FZ.view === 'slice') fzDrawBand(r.band, true);
+    $('fzSliceNote').textContent = r.timeSeconds ? `Print time with these settings: ${dur(r.timeSeconds)}.` : '';
+  } catch (e) { if (!FZ.slice && FZ.view === 'slice') fzShowView('slice'); $('fzSliceNote').textContent = cleanErr(e); }
+  finally { $('fzSlice').disabled = false; $('fzSlice').textContent = 'Slice again with these settings'; }
+}
+const fzMoveBand = debounce(async () => {
+  if (!FZ.slice) return;
+  FZ.sliceZ = +$('fzHeight').value;
+  try { const b = await api.fuzzyBand({ z: FZ.sliceZ }); if (b && FZ.view === 'slice') fzDrawBand(b, true); } catch (e) { $('fzSliceNote').textContent = cleanErr(e); }
+}, 250);
+// "Use these settings": the fuzzy skin rows in the changes are replaced by these (your ticks and values on the other
+// rows stay); without recommendations yet, a list of just these is started
+async function fzUse() {
+  const list = fzChangeList();
+  const drop = new Set([...FUZZY_KEYS, ...(list.some(c => c.key === 'wall_generator') ? ['wall_generator'] : [])]);
+  let rows;
+  try { rows = await api.rowsFor(list.map(c => ({ key: c.key, recommended: c.value, reason: c.reason || 'Chosen in the Fuzzy skin window.', priority: 'medium' }))); }
+  catch (e) { toast(cleanErr(e), 6000); return; }
+  rows = rows.filter(r => !r.unchanged || r.key === 'fuzzy_skin');
+  const kept = {};
+  document.querySelectorAll('#resultsBody .setting').forEach(r => { kept[r.dataset.id] = { on: r.querySelector('input[type=checkbox]').checked, value: r.querySelector('input[type=text]').value }; });
+  if (!state.result) {
+    state.result = { plan: { summary: 'Fuzzy skin, chosen in the Fuzzy skin window, on top of the project as saved.', risks: [], manual_steps: [], orientation: '', estimated_effect: '', material_notes: '', multicolor_notes: '', history_notes: '' },
+      rows: [], recipe: { name: 'None', about: 'Only the settings you chose, on top of the project as saved.' }, orientationChoices: [], originalSlice: null, usedHistory: false };
+  }
+  state.result.rows = [...state.result.rows.filter(r => !drop.has(r.key)), ...rows];
+  state.compare = null;
+  renderResults();
+  document.querySelectorAll('#resultsBody .setting').forEach(r => {
+    const k = kept[r.dataset.id], s = rowById(r.dataset.id);
+    if (!k || drop.has(s.key)) return;
+    r.querySelector('input[type=checkbox]').checked = k.on; r.querySelector('input[type=text]').value = k.value;
+  });
+  updateCount(); refreshChecks(); saveSession(); renderCompare();
+  $('fuzzyDialog').close();
+  showTab('recs');
+  const on = FZ.cfg.fuzzy_skin !== 'none';
+  toast(on ? 'Fuzzy skin is in the changes now. Save as 3MF, Send to printer and Compare slices use it.' : 'Fuzzy skin is set to off in the changes.', 7000);
+}
+async function openFuzzy() {
+  if (!state.analysis) { toast('Open a model first.', 3000); return; }
+  await fzInfo();
+  FZ.start = fuzzyNow();
+  FZ.cfg = { ...FZ.start };
+  if (FZ.cfg.fuzzy_skin === 'none') FZ.cfg.fuzzy_skin = 'external';   // opened to try it
+  fzToForm();
+  $('fuzzyDialog').showModal();
+  fzShowView(FZ.view);
+}
+$('fuzzyBtn').onclick = openFuzzy;
+$('fzClose').onclick = () => $('fuzzyDialog').close();
+document.querySelectorAll('[data-fzview]').forEach(b => b.onclick = () => fzShowView(b.dataset.fzview));
+$('fuzzyDialog').querySelectorAll('.fz-side select, .fz-side input').forEach(el => el.addEventListener('input', fzFromForm));
+$('fzReset').onclick = () => { FZ.cfg = { ...FZ.start }; fzToForm(); fzRefresh(); };
+$('fzUse').onclick = fzUse;
+$('fzSlice').onclick = fzRunSlice;
+$('fzHeight').addEventListener('input', () => { $('fzHeightV').textContent = `${(+$('fzHeight').value).toFixed(1)} mm`; fzMoveBand(); });
+
 // ---------- "See it in place": the model in a setting (renderer/viewer.js setScene, renderer/scenes/) ----------
 // 3D-built settings (every theme, day / evening / night, true size), the app's photo settings (sharp still photos in
 // renderer/scenes/photos/, listed in its manifest.json with where the model stands in each) and your own photos.
@@ -1716,7 +1926,7 @@ $('analyzeBtn').onclick = async () => {
 
 function renderResults() {
   const body = $('resultsBody');
-  if (!state.result) { body.classList.add('hidden'); $('resultsEmpty').classList.remove('hidden'); return; }
+  if (!state.result) { body.classList.add('hidden'); $('resultsEmpty').classList.remove('hidden'); syncFuzzy(); return; }
   // shown whichever way the results came (the AI, the troubleshooter's fixes, an earlier analysis, a restored session)
   body.classList.remove('hidden'); $('resultsEmpty').classList.add('hidden');
   const { plan, rows, recipe, orientationChoices, sliceError, usedHistory } = state.result;
@@ -1836,6 +2046,7 @@ function updateCount() {
   $('selCount').textContent = `${ch.length} change${ch.length === 1 ? '' : 's'} selected${Object.keys(state.rotations).length ? ', reoriented' : ''}${bad ? '. Fix the values marked in red first.' : ''}`;
   $('presetBtn').disabled = !ch.length || bad;
   $('saveBtn').disabled = bad || (!ch.length && !Object.keys(state.rotations).length);
+  syncFuzzy();
 }
 
 const refreshChecks = debounce(async () => {

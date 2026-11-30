@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { BUILT } from './scenes/built.js';
+import { FUZZ_UNIFORMS, FUZZ_GLSL_PARS, FUZZ_GLSL_NORMAL, applyFuzzUniforms, fuzzShaderCfg, holeFaces } from './fuzzy.js';
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -58,16 +59,20 @@ function addSparkle(mat) {
     shader.uniforms.uDark = DARK;
     shader.uniforms.uLevel = LEVEL;
     shader.uniforms.uGlow = GLOW;
+    Object.assign(shader.uniforms, FUZZ_UNIFORMS);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float sparkle;
 attribute float finish;
+attribute float fuzzy;
+varying float vFuzzy;
 varying float vSparkle;
 varying float vFinish;
 varying vec3 vObjPos;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vSparkle = sparkle;
 vFinish = finish;
+vFuzzy = fuzzy;
 vObjPos = position;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -79,7 +84,11 @@ uniform float uGlow;
 varying float vSparkle;
 varying float vFinish;
 varying vec3 vObjPos;
-float spHash(vec3 p) { p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }`)
+float spHash(vec3 p) { p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }
+${FUZZ_GLSL_PARS}`)
+      // fuzzy skin: the walls' surface pushed in and out (renderer/fuzzy.js)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+${FUZZ_GLSL_NORMAL}`)
       // how shiny each finish is
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 if (vFinish < 0.5) roughnessFactor = 0.45;
@@ -172,7 +181,7 @@ if (vSparkle > 0.0) {
 if (uLevel < 0.999 || uLevel > 1.001) { if (!(vFinish > 4.5 && vFinish < 5.5 && uNight > 0.0)) outgoingLight *= uLevel; }
 #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'finish9';
+  mat.customProgramCacheKey = () => 'finish10';
 }
 
 export class ModelViewer {
@@ -181,6 +190,10 @@ export class ModelViewer {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     container.prepend(this.renderer.domElement);
+    // the fuzzy skin uniforms are shared by every view: each view sets its own before it draws
+    this.fz = null;
+    const draw = this.renderer.render.bind(this.renderer);
+    this.renderer.render = (sc, cam) => { applyFuzzUniforms(this.fz); draw(sc, cam); };
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.5, 5000);
@@ -625,6 +638,7 @@ void main() {
       geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.positions.length), 3));
       geo.setAttribute('sparkle', new THREE.BufferAttribute(new Float32Array(p.positions.length / 3), 1));
       geo.setAttribute('finish', new THREE.BufferAttribute(new Float32Array(p.positions.length / 3), 1));
+      geo.setAttribute('fuzzy', new THREE.BufferAttribute(new Float32Array(p.positions.length / 3), 1));
       const isMod = p.kind === 'modifier';
       const mat = new THREE.MeshStandardMaterial({
         vertexColors: true, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide,
@@ -640,11 +654,45 @@ void main() {
       maxZ = Math.max(maxZ, geo.boundingBox.max.z);
     }
     this.recolor();
+    if (this._fzArgs) this.setFuzzy(...this._fzArgs);
     // in a setting: the new model goes onto the setting's surface
     if (this.scn) this.setScene(this.scn.spec, this.scn.opts); else this.fit('iso');
   }
 
   setMode(mode) { this.mode = mode; this.recolor(); }
+
+  // Fuzzy skin shaded onto the walls (renderer/fuzzy.js). cfg: the fuzzy_skin_* settings (null or fuzzy_skin none:
+  // off); print: { layer_height, first_layer }. Side walls get it (fading out as a surface turns flat); with
+  // "Contour" the walls of holes don't.
+  setFuzzy(cfg, print = {}) {
+    this._fzArgs = [cfg, print];
+    const parts = this.chunks.filter(c => c.kind !== 'modifier');
+    let bottom = Infinity;
+    for (const c of parts) { c.mesh.geometry.computeBoundingBox(); bottom = Math.min(bottom, c.mesh.geometry.boundingBox.min.z); }
+    this.fz = fuzzShaderCfg(cfg, print, Number.isFinite(bottom) ? bottom : 0);
+    const noHoles = this.fz && !this.fz.holes;
+    if (noHoles && (!this._holes || this._holes.chunks !== this.chunks)) this._holes = { chunks: this.chunks, flags: holeFaces(parts.map(c => c.mesh.geometry.attributes.position.array)) };
+    const key = this.fz ? `${noHoles}` : 'off';
+    if (this._fzKey === key && this._fzChunks === this.chunks) return;
+    this._fzKey = key; this._fzChunks = this.chunks;
+    parts.forEach((c, ci) => {
+      const g = c.mesh.geometry, a = g.attributes.position.array, w = g.attributes.fuzzy;
+      if (!w) return;
+      const fl = noHoles ? this._holes.flags[ci] : null;
+      for (let t = 0; t < a.length / 9; t++) {
+        let v = 0;
+        if (this.fz && !(fl && fl[t])) {
+          const o = t * 9;
+          const ux = a[o + 3] - a[o], uy = a[o + 4] - a[o + 1], uz = a[o + 5] - a[o + 2], vx = a[o + 6] - a[o], vy = a[o + 7] - a[o + 1], vz = a[o + 8] - a[o + 2];
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+          const k = Math.abs(nz / l);
+          v = k <= 0.82 ? 1 : k >= 0.97 ? 0 : 1 - (k - 0.82) / 0.15;
+        }
+        w.array[t * 3] = w.array[t * 3 + 1] = w.array[t * 3 + 2] = v;
+      }
+      w.needsUpdate = true;
+    });
+  }
 
   recolor() {
     this._recolor();
