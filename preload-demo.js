@@ -314,6 +314,9 @@ contextBridge.exposeInMainWorld('advisor', {
     return true;
   },
   onOpenFromOS: () => {},
+  // events the tour never sends (whole-project slicing, Amazon, photo cut-outs, certificates, the phone page)
+  onSliceProjectProgress: () => {}, onAmazonProgress: () => () => {}, onAmazonWatch: () => {}, onAmazonWatchOpen: () => {},
+  onCutoutProgress: () => () => {}, onReportCert: () => {}, onConnection: () => {},
   onProgress: (cb) => listeners.progress.push(cb),
   startupState: async () => ({ label: 'Guided tour. Everything here is recorded from the real app.', pct: 100, done: true }),
   onStartup: (cb) => listeners.startup.push(cb),

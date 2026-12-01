@@ -19,11 +19,12 @@ This guide takes you from "I downloaded a model" to "it's printing", one step at
 9. [Save it or print it](#9-save-it-or-print-it)
 10. [Color remix](#10-color-remix)
 11. [Your filament library](#11-your-filament-library)
-12. [When a print fails: the troubleshooter](#12-when-a-print-fails-the-troubleshooter)
-13. [Models from MakerWorld (Bambu Lab files)](#13-models-from-makerworld-bambu-lab-files)
-14. [Keeping an eye on AI costs](#14-keeping-an-eye-on-ai-costs)
-15. [Watching your prints: the Print Monitor](#15-watching-your-prints-the-print-monitor)
-16. [Glossary](#glossary)
+12. [Your print history: stats, reports and certificates](#12-your-print-history-stats-reports-and-certificates)
+13. [When a print fails: the troubleshooter](#13-when-a-print-fails-the-troubleshooter)
+14. [Models from MakerWorld (Bambu Lab files)](#14-models-from-makerworld-bambu-lab-files)
+15. [Keeping an eye on AI costs](#15-keeping-an-eye-on-ai-costs)
+16. [Watching your prints: the Print Monitor](#16-watching-your-prints-the-print-monitor)
+17. [Glossary](#glossary)
 
 ---
 
@@ -77,9 +78,13 @@ On the left, **Toolheads and materials** lists T1 to T4: each toolhead prints on
 
 **See how the filament will look:** the button next to each toolhead's color picks its **finish** for the 3D view: Normal, Galaxy / glitter (sparkly flakes), Silk (glossy, pearly sheen), Matte (flat, no shine), Translucent (see-through), Glow in the dark or Chrome (a mirror finish, the most reflective). It's guessed from the filament's name (e.g. "PLA Silk"), and you can change it. Click **⟳ Spin** above the 3D view to turn the model slowly under the lights, from different angles, so you see how each finish catches the light (drag the view to stop). With a glow-in-the-dark toolhead, **☾ Lights off** darkens the room so you can see it glow.
 
+<img src="images/19-filament-finishes.jpg" alt="The rocket with a silk red nose and fins and a galaxy engine" width="420">
+
 **Abrasive filament:** carbon fiber (CF), glass fiber (GF), glow in the dark and metal- or stone-filled filament wear out a standard brass or stainless nozzle quickly. The app warns you under the toolheads and before printing: fit a **hardened steel nozzle** on that toolhead first. It also notes special handling for wood-filled, flexible (TPU), nylon/PC and ABS/ASA filament.
 
 **See it in place:** the 🏠 picker at the bottom of the 3D view puts the model in a setting at its true size: a garden table, a bedroom wall shelf, a fireplace mantel, the front porch by the door, a Thanksgiving table, Christmas, a desk, a kitchen counter, Halloween or a kids' room shelf. Drag to turn the model (the setting stays put), scroll to zoom, and pick **Day, Evening or Night** (at night the room's own lights come on and glow-in-the-dark filament glows). **True size** shows it at its real size; click it for **Fill the view**. The **Photos** group has 8 real photo settings (Christmas, dining tables, wall shelves, winter snow, a marble kitchen counter): the model stands on the table or shelf; **⇲ Adjust** changes its size, where it stands (left / right, back / front) and the brightness of the photo and of the model (**Accent lights** dims or turns off the room's own lamps, candles and under-cabinet lights; in a photo, the lights in the picture, which keep shining at night; and **Glow intensity** when a filament is glow in the dark; at **Night** it glows, with its light on the table). **My photo → Add a photo…** uses your own photo as the backdrop (sliders set the model's size and place). **📷 Save picture** saves the view as an image.
+
+![The rocket at true size on a table in front of a Christmas tree](images/20-see-it-in-place.jpg)
 
 If the model needs colors you don't own, a **"What to buy"** box appears with the closest colors you do have, and shop links.
 
@@ -162,6 +167,8 @@ The settings are Orca's own:
 
 Fuzzy skin makes the outside slightly bigger. For parts that must fit together, the window warns you.
 
+![The fuzzy skin window with a Voronoi close-up sample](images/21-fuzzy-skin.jpg)
+
 ## 8. Compare versions
 
 Open the **Compare slices** tab, tick the versions you want (Original, Recommended, Finest, Fine, Fast, Fastest), and click **Slice and compare**.
@@ -207,6 +214,12 @@ Turn a model into new color schemes using **only the filament you own**. There a
 
 ![Color schemes](images/07-remix-schemes.jpg)
 
+| The AI finds the parts | A scheme applied |
+|---|---|
+| ![The rocket's parts found by the AI](images/06-remix-parts.jpg) | ![The rocket after a scheme is applied](images/08-remix-applied.jpg) |
+
+<p align="center"><img src="images/clip-rocket-spin.gif" width="260" alt="The sample rocket"> <img src="images/clip-galaxy-spin.gif" width="260" alt="The same rocket after Color remix, in galaxy colors"></p>
+
 Changed your mind? Open Color remix again and click **Undo remix** (it undoes a swap too).
 
 ---
@@ -246,6 +259,8 @@ Many spools have a small tag inside: Bambu Lab, Snapmaker, Creality, QIDI, Anycu
 - **A spool without a tag**: write it to a blank NFC sticker (below), or just stick one on, scan it and link it to the spool. From then on it opens like any other.
 - A spool's tags are listed in its history (**⋯**), with **Unlink** if you move a sticker.
 
+![The New spool tag window after scanning a Bambu Lab spool](images/17-spool-tag-scan.jpg)
+
 Scanning works anywhere in the app: a scan opens the Filament screen. To only use scans while the Filament screen is open, untick **Scanning a tag on another screen opens the Filament screen** in Settings. Prusa's OpenPrintTag uses a different kind of tag (ISO 15693) that most of these readers can't read.
 
 **Writing your filament to an NFC sticker**
@@ -276,7 +291,9 @@ On the phone you can search and browse, update spools (open, empty, move to a dr
 - Links use the PC's name (like `mypc.local`), which keeps working if the PC's address changes. Some Android phones can't find PCs by name: then they use the PC's address, labels and stickers link to the address too (Settings says so), and you should reserve that address for the PC in your router ("DHCP reservation") so it doesn't change.
 - **Phone can't connect?** Windows may be blocking the app: Windows Security → Firewall & network protection → Allow an app through firewall → Change settings, and tick **Private** for AI 3D Print Advisor Studio.
 
-![Filament library](images/09-filament-library.jpg)
+| Your library | One filament's details |
+|---|---|
+| ![The filament library with product photos](images/09-filament-library.jpg) | ![A filament's details: spools, prices and settings](images/10-filament-details.jpg) |
 
 Color remix and the "What to buy" box use what's in your library, so keeping it up to date pays off.
 
@@ -290,6 +307,8 @@ Open a filament: **Prices** shows the **average per roll** (everything you paid 
 - **camelcamelcamel** and **Keepa** open Amazon's price history for the product you ordered (or a search, for filament you didn't buy on Amazon).
 - The **Dashboard** lists filaments found cheaper than you last paid (checks from the last 30 days) and can check everything running low at once.
 
+![The filament Dashboard: totals, what's loaded in each printer, and what's on hand by type, color and brand](images/11-filament-dashboard.jpg)
+
 ### Color gaps: which colors to buy next
 
 The **Color gaps** tab looks at the colors you have **on hand** (filament with at least one spool left) and finds where they leave medium or large holes: colors nothing you own comes close to. Pick the **material** (gaps are found per material: a red PETG doesn't fill a gap in your PLA) and tick the **finishes** to include (Matte, Silk, Galaxy, Gradient, Color Change and so on): only those count as owned, and only those are searched for. Gradient and multicolor spools count each of their colors.
@@ -298,24 +317,57 @@ The gaps are ranked by **how much of the missing color range** each one would fi
 
 **Find products for the top 10** has Claude search Amazon first, then the makers' own stores and other filament shops, for real 1.75 mm spools in those colors, using your API key (the estimated cost is shown on the button's line; the real cost after). The app then **opens every link itself**: products whose page is gone are left out, the rest say **✓ Link checked** (or **Link not checked** when the store blocks automatic checks). Each product shows its price as seen during the search, the store, how close its color is, and its **photo**: click the photo to enlarge it. The last report is kept, so reopening the tab costs nothing. Prices change; check the store before buying.
 
-### Print report
+![Color gaps: the colors on hand and the gaps ranked by how much they'd fill](images/22-color-gaps.jpg)
+
+---
+
+## 12. Your print history: stats, reports and certificates
+
+The **Print history** tab (on the right of the main window) lists the prints from your printers (add them in Settings). Rate each one **Good**, **Had issues** or **Failed** so future recommendations learn from it. The dropdown above the list shows only **Completed**, **Cancelled**, **Failed** or **Printing now** prints, and the search box finds prints by name (for example “deer”); the count beside it says how many match.
+
+<img src="images/12-print-history.jpg" alt="The Print history tab with Stats, Report and Certificate buttons" width="480">
+
+### Print stats
 
 On the **Print history** tab, **📊 Stats…** opens a window with how your prints went on all your printers: the share that completed, were cancelled or failed; hours of successful printing and hours wasted; filament used and wasted, and what the waste cost (at $15 per 1 kg spool, or your own price); each printer’s rates (a printer with clearly more problems than the others is flagged); a timeline of every print from start to finish, colored by how it ended; and a chart per printer of completed, cancelled and failed prints over time. Pick the period, how much history to read, and metric or imperial units; hover the charts for details.
 
-The dropdown above the list shows only **Completed**, **Cancelled**, **Failed** or **Printing now** prints, and the search box finds prints by name (for example “deer”); the count beside it says how many match. **📄 Report…** opens a report you can print or save as a PDF, for example to go with gifts or to keep a record.
+![Print stats: success rate, wasted time and filament, each printer and a timeline](images/23-print-stats.jpg)
+
+### Print report
+
+**📄 Report…** opens a report you can print or save as a PDF, for example to go with gifts or to keep a record.
 
 - Choose the prints with **From / To**, **Printer**, **Name contains** and the **Status** boxes, and untick any print in the list to leave it out. Your choices and the title are remembered.
 - **Summary**: totals (prints, printing time, filament in metres and kilograms), how far all that filament would stretch laid end to end, and a row per print with its picture, status, print time and planned time, filament used, colors, and a fun comparison like the Print Monitor's (“≈ the length of a school bus!”).
 - **Detailed (with settings)**: adds a page or two per print with the settings it really used: profiles, filament per toolhead with weight, length and cost, then Quality, Strength, Speed, Support and adhesion, Multi-material, and Temperatures and cooling. Settings the advisor changed are marked **advisor**. These come from the end of the print's G-code on the printer (read-only), so the G-code must still be on the printer. They're the whole plate's settings: changes made to single objects in Orca aren't listed separately.
-- **Multi-plate print** on the certificate page (open the section): for a model printed in several prints (plates), tick the other prints that are part of it (prints with a similar name are listed first, then others finished within a week of this print or of any you have ticked, so a project printed over weeks can be gathered; **Find a print by name** searches them all). Their printing time, filament, colors, materials and printers are added to the certificate; the height shows the tallest piece, and strength is shown only when all the prints used the same settings.
-- **🏅 Certificate…** (on each print in the report's list, and on each completed print in the **Print history** tab) makes a one-page certificate for that model, like a birth certificate, to go with a gift. Pick a template (**Fancy**, **Professional**, **Kids’ toy**, **Christmas gift**, **Mistletoe**, **Winter tree**, **Gingerbread**, **Wrapped presents**, **Reindeer**, **Snowman**, **Birthday gift** or **Rainbow**), give the model a name, fill in **To** and **From** (the words under them come from the template, for example *Prepared for* on Professional; for From you can pick other words instead, such as **Love**, **With love from**, **XOXO** or **Merry Christmas from**, or type **Your own words…**), the **Line** under the name (the words before the date, such as *was crafted with holiday cheer and finished on*: type your own, or tick **Two or more** when the print is several things, such as two geckos, so it says *were* and *Their filament*), an optional message, and optionally the model’s **Weight** if you weighed it (just a number means grams; left empty, it isn’t shown). For the photo: **🖼 Choose…** from this PC, **📱 From your phone** (scan the QR code; take a photo or choose one already taken and it appears on the certificate a moment later; needs Settings → Phone access), or **📷 Printer camera** when the Print Monitor took its 99 % photo of that print. Without a photo the slicer’s picture is used. **🎨 Touch up…** opens a preview with **Rotate** (⟲ ⟳) and **Straighten**, sliders (exposure, contrast, saturation, warmth, hue, sharpen), **✨ Auto-fix** to set them for you, **Hold to compare** with the original, and **Remove the background**: an AI model on your PC cuts the model out of the photo, and the certificate shows behind it (so it matches whichever template you pick). The first time, it asks to download the background remover (224 MB, once); after that it works offline and takes a few seconds. Your photo never leaves your PC. **Soften the edge** blurs the outline a little if you like. If bits of background are left (a reflection in a glass table, a shadow), fix them right there: **✨ Let Claude fix it** (with your API key, a few cents) has Claude mark the real object, trims the cut-out to it and checks the result (red boxes show anything still left); **➕ Add a missed piece** (drag a box around a piece that was left out, such as a base, a plaque or a separate part: it is added and nothing else changes; a certificate combining several prints keeps every piece the AI finds); **✂ Box around the model** (drag a box: everything outside goes); **🧽 Erase** and **🖌 Restore** brushes (paint on the picture; change the brush size with the slider); **↶ Undo** (Ctrl+Z) and **Start over**. The cut-out is trimmed to the model so it fills the frame (**Trim the empty space around the model**, with **Space around it** for more or less room; the dashed outline in the preview shows what is kept). Your original is kept, so you can touch it up again or **Undo touch up**. **✨ AI ideas** (needs your API key, a few cents each time, shown on the button) has Claude look at the model and suggest fun names and sayings (pick **Short**, **Medium** or **Long** next to the button; long ones read like a card message and can greet the person by name): click one to use it, or **More ideas** for new ones. **▾ Hide ideas** folds the list away. The frame takes the photo’s shape (wide for a landscape photo, tall for a portrait one), so the whole photo shows with no white bars. The certificate shows when the print was started and finished, how long it took, which printer made it, its height, layers, filament and colors. **Fonts and sizes** sets the font and size (in points, with a slider or by typing it; if there isn’t room, it stops at the largest size that fits and says so) of the title, the name, the message, the details, To and From, each on its own (**Use the template’s fonts** goes back). Under **Filaments used**, **List the filaments used…** picks the filaments the print(s) were made with from your filament library (the best matches for the print’s own filaments are suggested, **Add the best match for each** adds them all; search the library by any words, such as *matte beige*, or type one that isn’t in it; **💧 Pick a color on the photo** and click a part of the photo, with a magnifier to aim, to list your filaments closest to that color, handy when a part was sliced in one color and printed in another); they are listed under the photo as **Filaments used**. Under **Colors**, click a color to change it, **×** removes one the print didn't really use, **+ Add** adds one, **💧 From the photo** adds a color picked from the photo, and **Use the print's colors** goes back. Nothing is ever cut off: a long message, name or To / From wraps onto more lines, and the type gets smaller (and the photo narrower) if the page gets full. Everything is kept for next time. **🖨 Print…** opens it in your PDF viewer with a print preview (print from there with Ctrl+P, in landscape), or **Save as PDF…**. Touch up opens again where you left off (your cut-out and fixes are kept). The options are in a panel beside the certificate (above it in a narrow window), in sections: **Template**, **Words** and **Photo** are open; **Colors**, **Filaments used**, **Fonts and sizes** and **Multi-plate print** fold to one line with a summary, and open with a click (the app remembers which are open).
 - **🖨 Print…** opens the system print dialog; **Save as PDF…** asks where to save. Prints still running show their planned amounts, because the printer only records time and filament when a print ends.
 
-**Where a cancelled or failed print stopped.** In the **Print history** tab, each cancelled or failed print shows the layer it stopped on and its height, and the height to cut at to print just the rest: in Snapmaker Orca, select the model, press **C** (Cut), paste the height (**📋 Copy** copies it) and print the top part, then glue it on. The cut height is the top of the last whole layer; the half-printed layer on the bottom part is easy to sand flat. If the print failed well before it stopped (spaghetti, a layer shift), cut lower. When the Print Monitor was watching, the layer is exactly what the printer reported; otherwise it is worked out from the filament the print used and its G-code on the printer (usually within a few layers, so check the part). If the G-code has been deleted or replaced on the printer since, the layer can't be worked out. With a raft, the height includes the raft.
+![A summary print report](images/24-print-report.jpg)
+
+### Print certificates
+
+**🏅 Certificate…** (on each print in the report's list, and on each completed print in the **Print history** tab) makes a one-page certificate for that model, like a birth certificate, to go with a gift. Pick a template (**Fancy**, **Professional**, **Kids’ toy**, **Christmas gift**, **Mistletoe**, **Winter tree**, **Gingerbread**, **Wrapped presents**, **Reindeer**, **Snowman**, **Birthday gift** or **Rainbow**), give the model a name, fill in **To** and **From** (the words under them come from the template, for example *Prepared for* on Professional; for From you can pick other words instead, such as **Love**, **With love from**, **XOXO** or **Merry Christmas from**, or type **Your own words…**), the **Line** under the name (the words before the date, such as *was crafted with holiday cheer and finished on*: type your own, or tick **Two or more** when the print is several things, such as two geckos, so it says *were* and *Their filament*), an optional message, and optionally the model’s **Weight** if you weighed it (just a number means grams; left empty, it isn’t shown).
+
+![A Christmas gift certificate for a printed rocket](images/25-certificate.jpg)
+
+- **Photo.** **🖼 Choose…** from this PC, **📱 From your phone** (scan the QR code; take a photo or choose one already taken and it appears on the certificate a moment later; needs Settings → Phone access), or **📷 Printer camera** when the Print Monitor took its 99 % photo of that print. Without a photo the slicer’s picture is used.
+- **Touch up.** **🎨 Touch up…** opens a preview with **Rotate** (⟲ ⟳) and **Straighten**, sliders (exposure, contrast, saturation, warmth, hue, sharpen), **✨ Auto-fix** to set them for you, **Hold to compare** with the original, and **Remove the background**: an AI model on your PC cuts the model out of the photo, and the certificate shows behind it (so it matches whichever template you pick). The first time, it asks to download the background remover (224 MB, once); after that it works offline and takes a few seconds. Your photo never leaves your PC. **Soften the edge** blurs the outline a little if you like. If bits of background are left (a reflection in a glass table, a shadow), fix them right there: **✨ Let Claude fix it** (with your API key, a few cents) has Claude mark the real object, trims the cut-out to it and checks the result (red boxes show anything still left); **➕ Add a missed piece** (drag a box around a piece that was left out, such as a base, a plaque or a separate part: it is added and nothing else changes; a certificate combining several prints keeps every piece the AI finds); **✂ Box around the model** (drag a box: everything outside goes); **🧽 Erase** and **🖌 Restore** brushes (paint on the picture; change the brush size with the slider); **↶ Undo** (Ctrl+Z) and **Start over**. The cut-out is trimmed to the model so it fills the frame (**Trim the empty space around the model**, with **Space around it** for more or less room; the dashed outline in the preview shows what is kept). Your original is kept, so you can touch it up again or **Undo touch up**.
+- **Ideas.** **✨ AI ideas** (needs your API key, a few cents each time, shown on the button) has Claude look at the model and suggest fun names and sayings (pick **Short**, **Medium** or **Long** next to the button; long ones read like a card message and can greet the person by name): click one to use it, or **More ideas** for new ones. **▾ Hide ideas** folds the list away.
+- **Layout.** The frame takes the photo’s shape (wide for a landscape photo, tall for a portrait one), so the whole photo shows with no white bars. The certificate shows when the print was started and finished, how long it took, which printer made it, its height, layers, filament and colors.
+- **Fonts.** **Fonts and sizes** sets the font and size (in points, with a slider or by typing it; if there isn’t room, it stops at the largest size that fits and says so) of the title, the name, the message, the details, To and From, each on its own (**Use the template’s fonts** goes back).
+- **Filaments and colors.** Under **Filaments used**, **List the filaments used…** picks the filaments the print(s) were made with from your filament library (the best matches for the print’s own filaments are suggested, **Add the best match for each** adds them all; search the library by any words, such as *matte beige*, or type one that isn’t in it; **💧 Pick a color on the photo** and click a part of the photo, with a magnifier to aim, to list your filaments closest to that color, handy when a part was sliced in one color and printed in another); they are listed under the photo as **Filaments used**. Under **Colors**, click a color to change it, **×** removes one the print didn't really use, **+ Add** adds one, **💧 From the photo** adds a color picked from the photo, and **Use the print's colors** goes back.
+- **Printing.** Nothing is ever cut off: a long message, name or To / From wraps onto more lines, and the type gets smaller (and the photo narrower) if the page gets full. Everything is kept for next time. **🖨 Print…** opens it in your PDF viewer with a print preview (print from there with Ctrl+P, in landscape), or **Save as PDF…**. Touch up opens again where you left off (your cut-out and fixes are kept). The options are in a panel beside the certificate (above it in a narrow window), in sections: **Template**, **Words** and **Photo** are open; **Colors**, **Filaments used**, **Fonts and sizes** and **Multi-plate print** fold to one line with a summary, and open with a click (the app remembers which are open).
+- **Multi-plate print.** Open this section for a model printed in several prints (plates), tick the other prints that are part of it (prints with a similar name are listed first, then others finished within a week of this print or of any you have ticked, so a project printed over weeks can be gathered; **Find a print by name** searches them all). Their printing time, filament, colors, materials and printers are added to the certificate; the height shows the tallest piece, and strength is shown only when all the prints used the same settings.
+
+### Where a cancelled or failed print stopped
+
+In the **Print history** tab, each cancelled or failed print shows the layer it stopped on and its height, and the height to cut at to print just the rest: in Snapmaker Orca, select the model, press **C** (Cut), paste the height (**📋 Copy** copies it) and print the top part, then glue it on. The cut height is the top of the last whole layer; the half-printed layer on the bottom part is easy to sand flat. If the print failed well before it stopped (spaghetti, a layer shift), cut lower. When the Print Monitor was watching, the layer is exactly what the printer reported; otherwise it is worked out from the filament the print used and its G-code on the printer (usually within a few layers, so check the part). If the G-code has been deleted or replaced on the printer since, the layer can't be worked out. With a raft, the height includes the raft.
 
 **✂ Print the rest…** does the cutting for you: check the **Cut at** height (it starts at the top of the last whole layer), click the button, and choose the project (.3mf) the print came from (and which plate, if it has several). Every object on that plate is cut at that height, closed flat at the cut and lowered onto the bed, and saved as a new 3MF next to your project (named “… - rest from 126.08 mm.3mf”; your project isn't changed). Objects that had already finished are kept but turned off, and parts that were entirely below the cut are taken out. Your settings, per-object settings, filament per part and painted colors stay. Then **Open in Snapmaker Orca**, check it, slice and print, and glue the top on. Variable layer heights are taken out of the copy (they were set for the whole model). When the Print Monitor was watching as the print stopped, it kept exactly where the printer was in the file and the nozzle's height, so the layer and the cut height are exact.
 
-## 12. When a print fails: the troubleshooter
+---
+
+## 13. When a print fails: the troubleshooter
 
 1. Open the **Print history** tab (your printers must be added in Settings).
 2. Next to the failed print, click **Troubleshoot…**.
@@ -332,9 +384,11 @@ Also rate your prints (**Good / Had issues / Failed**): future recommendations l
 
 ---
 
-## 13. Models from MakerWorld (Bambu Lab files)
+## 14. Models from MakerWorld (Bambu Lab files)
 
 Most MakerWorld models are saved for Bambu Lab printers, which is why Snapmaker Orca often shows warnings when you open them. Open them in this app instead: it **converts them for the Snapmaker U1** automatically, keeps the designer's important settings (walls, infill, supports), and tells you what it changed.
+
+**Text stays editable.** Labels and other text made with Bambu Studio's text tool are converted to Snapmaker Orca's own text format, so in Orca you can right-click a text part and change the words, font or size.
 
 ![A MakerWorld file converted for the U1](images/14-makerworld-converted.jpg)
 
@@ -360,15 +414,17 @@ The printable cheat sheets (below) have this too, so you can keep it next to you
 
 Two PDFs (US Letter) to print or keep open: a **1-page quick sheet** (the steps, buttons, common problems, key words) and a **booklet** (setup, why prints fail, a troubleshooting table, and every word with its picture). Open them from the **Glossary** window or **Settings** in the app, from the **Printable cheat sheets** folder next to the program, or here: [1-page](cheat-sheets/AI-3D-Print-Advisor-Cheat-Sheet-1-page.pdf) · [booklet](cheat-sheets/AI-3D-Print-Advisor-Booklet.pdf).
 
-## 14. Keeping an eye on AI costs
+## 15. Keeping an eye on AI costs
 
 The **AI** button at the top shows what the app's AI requests cost this month. It briefly shows the cost of each request as it happens (like "+8¢"). Click it, or open **Settings → AI spending**, for a breakdown by feature.
 
 To see what your API key has cost **in total** (including use outside this app), open your [API keys page](https://platform.claude.com/settings/keys) in the Claude Console. Settings → AI spending links there too.
 
+![AI spending by feature in Settings](images/15-ai-spending.jpg)
+
 ---
 
-## 15. Watching your prints: the Print Monitor
+## 16. Watching your prints: the Print Monitor
 
 Add your printers in **Settings → Printers** (the address you'd type to open Fluidd or Mainsail, and for a Snapmaker U1 its API key, from the printer's screen). The app then watches them while it's running:
 

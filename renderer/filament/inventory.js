@@ -2513,7 +2513,7 @@ let orderCheck = null, orderAskPending = false;
 function askOrders(manual = false) {
   if (!manual) orderAskPending = false;
   if (manual) { if (orderCheck && !orderCheck.manual) return; orderCheck = null; }
-  else if (PHONE || orderCheck) return;
+  else if (PHONE || orderCheck || (api && api.tour)) return;   // the tour's sample spools on order aren't asked about
   const due = manual ? Object.values(state.spools).filter(s => s.status === 'ordered') : ordersDue();
   if (!due.length) return manual ? toast('Nothing is on order') : undefined;
   if (!manual && $('#overlay').classList.contains('open')) { orderAskPending = true; return; }   // after the open dialog

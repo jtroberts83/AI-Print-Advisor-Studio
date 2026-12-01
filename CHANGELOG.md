@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.63.2
+- **Fixed: the guided tour couldn't open its sample rocket** (since 2.58.0). It said "Could not open the file" and
+  the 3D view stayed empty. The tour works again, and a new test makes sure a new feature can't break it the same way.
+- **The tour no longer asks whether the sample library's spools on order have arrived.**
+- **New screenshots and an updated user guide, features list and README.** New pictures show See it in place,
+  filament finishes, fuzzy skin, Color gaps, the filament Dashboard, Print stats, print reports and certificates.
+  The guide has a new section, **Your print history: stats, reports and certificates**.
+
 ## 2.63.1
 - **Text stays editable as text in Snapmaker Orca.** Labels and other text made with Bambu Studio's text tool
   (common in MakerWorld files) used to arrive in the U1 file as plain parts. Snapmaker Orca's command line drops

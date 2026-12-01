@@ -2,6 +2,8 @@
 
 Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? Start with the [user guide](USER-GUIDE.md); words like "overhang" are explained in its [glossary](USER-GUIDE.md#glossary).
 
+**Jump to:** [Check a model](#check-a-model-before-printing) · [AI recommendations](#ai-recommendations) · [Compare versions](#compare-versions) · [Save and print](#save-and-print) · [Color remix](#color-remix) · [Filament library](#filament-library) · [Print Monitor](#print-monitor) · [Print history](#print-history-and-troubleshooting) · [Costs, privacy and help](#costs-privacy-and-help)
+
 ## Check a model before printing
 
 - **3D preview**: turn and zoom the model, see it in its filament colors.
@@ -20,6 +22,9 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
   supports set up for it (no gap, solid interlaced roofs, wide normal supports, prime tower) so undersides come out
   almost flawless.
 
+
+<img src="images/20-see-it-in-place.jpg" alt="The rocket at true size in a Christmas setting" width="640">
+
 ## AI recommendations
 
 - **Get recommended settings**: Claude looks at the model, a real slice, your printer, your past prints and what the part is for, then lists what to change, with a plain-English reason for each.
@@ -28,11 +33,17 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 - **Free chatbot mode**: no API key needed; copy and paste with ChatGPT, Claude or Gemini.
 - **Choice of Claude model**: Sonnet (balanced), Opus (best), Haiku (cheapest), or any model ID.
 
+
+<img src="images/03-recommendations.jpg" alt="Recommendations, each with a reason" width="640">
+
 ## Compare versions
 
 - Real slices of **Original, Recommended, Finest, Fine, Fast, Fastest**, side by side.
 - For each: **how it looks**, **how strong**, **print time**, **filament**, layers, tool changes, peak flow.
 - Warnings when a version takes much longer, with what causes it.
+- **Whole project**: for files with several plates, slice every plate and get the total print time per version (with progress and Cancel).
+
+<img src="images/04-compare-slices.jpg" alt="Compare slices" width="640">
 
 ## Save and print
 
@@ -40,6 +51,7 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 - **Send to printer**: pick a Snapmaker U1 on your network, see what's loaded in each toolhead, map filaments, upload and start.
 - **Open in slicer**: opens it in Snapmaker Orca; edits you save there come back to the app.
 - **Save G-code** for a USB stick or Fluidd/Mainsail upload.
+- **MakerWorld and Bambu Lab files**: converted for the U1 automatically, keeping the designer's settings, and **text labels stay editable** in Snapmaker Orca (converted to Orca's own text format).
 - **Export for Bambu Lab**: a Bambu Studio project of your tuned model, ready for MakerWorld.
 - **Batch convert**: convert a whole folder of models for your printer.
 - **Print names** that voice assistants read out nicely ("White Rocket").
@@ -51,6 +63,9 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 - New **color schemes** in styles like Realistic, Fun, Galaxy, Color Shift, Pastel, Monochrome and Holiday, using **only filament you own**.
 - Optional **extra colors** with a pause to swap spools mid-print.
 - **Apply** paints the colors in and sets the toolheads; **Undo** puts it back.
+
+
+<img src="images/07-remix-schemes.jpg" alt="AI color schemes using filament you own" width="640">
 
 ## Filament library
 
@@ -70,12 +85,18 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 - **Labels** for spools (Avery sheet or label printer), **CSV export**, **backups** (daily automatic copies too).
 - **What to buy**: when a model needs colors you don't own, the closest ones you have and shop links.
 
+
+<img src="images/09-filament-library.jpg" alt="The filament library" width="640">
+
 ## Print Monitor
 
 - **Every printer at a glance**: a bar on the main screen with each print's thumbnail, progress, time left and end time.
 - **Print Monitor window**: live cameras, preview pictures drawn from the G-code (whole model and layer by layer), progress and layers, started / elapsed / time left / estimated duration / end time, toolheads with filament colors, bed, enclosure, fans, lifetime totals; pause / resume / cancel (confirmed); timelapse videos; a final photo of every print taken at 99 %.
 - **Alerts**: Windows notifications, phone push (ntfy) and email (progress emails with a camera photo; a "ready to remove" email with the final photo once the bed has cooled).
 - Any Klipper / Moonraker printer; Snapmaker U1 extras (built-in camera keep-alive, four toolheads, timelapses). Keeps watching from the tray; can start with Windows. On paired phones too. Replaces U1 Studio and the Home Assistant dashboard scripts.
+
+
+<img src="images/18-print-monitor.jpg" alt="The Print Monitor" width="640">
 
 ## Print history and troubleshooting
 
@@ -86,6 +107,11 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 - **Settings per object**: multi-plate and multi-object files keep different settings for different objects in one 3MF (Orca's per-object settings). "Analyze all objects" gets AI advice for each different object (copies and near-identical ones once), shows the cost first, and merges everything into one file.
 - **Troubleshooter**: paint where a print failed, pick the symptoms, add photos; the AI reads the printed G-code at that spot and gives likely causes and fixes. **Save fixed 3MF** saves a copy of the model with the chosen fixes built in, ready to print from Orca.
 - **Photos straight from your phone**: scan the troubleshooter's QR code and take the pictures with your phone's camera; they appear in the troubleshooter by themselves over your home Wi-Fi (no cloud storage, no app).
+
+
+<img src="images/23-print-stats.jpg" alt="Print stats" width="640">
+
+<img src="images/25-certificate.jpg" alt="A print certificate" width="560">
 
 ## Costs, privacy and help
 

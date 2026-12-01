@@ -2336,7 +2336,7 @@ function renderProjectProgress() {
     ${P.ids.map(id => { const row = P.plates.map(p => P.cells[`${id}|${p.index}`]); const all = row.every(c => c.state === 'done');
       return `<tr><td>${esc(P.names[id])}</td>${row.map(cell).join('')}<td class="total">${all ? esc(hm(row.reduce((a, c) => a + (c.timeSeconds || 0), 0))) : row.some(c => c.state === 'failed') ? '—' : ''}</td></tr>`; }).join('')}</tbody>`;
 }
-api.onSliceProjectProgress(m => {
+if (api.onSliceProjectProgress) api.onSliceProjectProgress(m => {
   const P = PP.running; if (!P) return;
   const c = P.cells[`${m.id}|${m.plate}`]; if (!c) return;
   Object.assign(c, m);
