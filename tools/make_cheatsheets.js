@@ -25,19 +25,20 @@ const strip = (s) => {
 // ---------- shared content ----------
 const STEPS = [
   ['Open your model', 'Drag the <b>.3mf</b> in, or click <b>Open 3MF</b> (top right). MakerWorld and Printables files work.'],
-  ['Set T1–T4', 'Pick the filament you’ll load in each toolhead (left: Toolheads and materials).'],
+  ['Set T1–T4', 'Left: <b>✎ Change toolheads</b>, pick the filament you’ll load in each toolhead, then <b>✓ Done</b>.'],
   ['Check overhangs', 'Click <b>Overhangs</b> above the model. Red needs supports. Pick the <b>“lowest risk”</b> orientation.'],
   ['Quality or speed', 'Slide <b>Quality ↔ Speed</b> and say what the part is for.'],
   ['Get recommended settings', 'Read each change and its reason; untick what you don’t want.'],
-  ['Save or print', '<b>Save as 3MF</b> (open it in your slicer) or <b>Send to printer…</b>. Optional: <b>Compare slices</b> first.'],
+  ['Save or print', '<b>Save as 3MF</b> (open it in your slicer) or <b>Send to printer…</b> (checked so it can’t leave the bed). Optional: <b>Compare slices</b> first.'],
 ];
 const BUTTONS = [
   ['AI $…', 'What the AI cost this month. Click for details.'],
   ['Filament', 'Your filament library (Back to model returns).'],
   ['Guide', 'Step-by-step help, on or off.'],
+  ['Find models', 'The best free and paid model sites (Snapmaker Space first).'],
   ['Glossary', 'Every word explained, with a picture. Cheat sheets too.'],
   ['Open 3MF', 'Open a model.'],
-  ['⚙ (gear)', 'Settings: API key, printers, slicer, experience.'],
+  ['⚙ (gear)', 'Settings: API key, printers, slicer, experience, phone, spool tags, Print Monitor.'],
 ];
 const PROBLEMS = [
   ['Lots of red in Overhangs', 'Another orientation; if still red, keep supports on.', 'Supports, orientation'],
@@ -49,6 +50,7 @@ const PROBLEMS = [
   ['Gaps, thin walls', 'Partly clogged nozzle or wet filament; slow down.', 'Under-extrusion, clog'],
   ['Layers shifted sideways', 'Something blocked the head, or loose belts; slow down.', 'Layer shift'],
   ['Takes too long / looks rough', 'Slide toward Speed / toward Quality, or pick Fast / Fine.', 'Layer height'],
+  ['Print stopped partway', 'Print history shows the height it stopped at; ✂ Print the rest… makes a 3MF of the top part.', 'Cut'],
 ];
 const FACTORS = [
   ['Damp filament', 'Most filament soaks up moisture from the air (PETG, TPU and nylon most). Wet filament strings, pops, looks rough and prints weak. Dry it, and store it sealed with desiccant.'],
@@ -57,8 +59,24 @@ const FACTORS = [
   ['The printer', 'A dirty or uneven bed, a worn or partly clogged nozzle, loose belts or skipped calibration cause failures no setting fixes. Clean the bed (dish soap and water, or isopropyl alcohol) and calibrate now and then.'],
   ['The model', 'Very thin walls, a tiny footprint on the bed or a broken mesh can fail whatever the settings.'],
 ];
+const MORE = [
+  ['See how it will look', '<b>Compare slices</b> (real slices side by side) · each toolhead’s finish (silk, matte, glow…) with <b>⟳ Spin</b> · <b>🌀 Fuzzy skin</b> · the 🏠 picker puts it at true size on a shelf, mantel or your own photo, day or night.'],
+  ['Color remix', '<b>Color remix…</b> → Shuffle / Closest match, or <b>Parts</b> → Identify parts with AI → Confirm → Generate → <b>Apply to model</b>.'],
+  ['Filament library', '<b>Filament</b>: + Add filament, 📷 From screenshot, or your Amazon orders; tap NFC spool tags; prices, Color gaps, labels; on your phone too.'],
+  ['Your prints', '<b>Print history</b>: rate prints · <b>📊 Stats…</b> · <b>📄 Report…</b> · <b>🏅 Certificate…</b> · <b>Troubleshoot…</b> a failed one.'],
+  ['Print Monitor', 'Every printer at a glance: cameras, time left, timelapses, a photo of each finished print, alerts.'],
+  ['MakerWorld files', 'Open them here first: converted for the U1, the creator’s settings and editable text kept.'],
+];
+// short versions for the 1-page sheet
+const FACTORS_SHORT = [
+  ['Damp filament', 'strings, pops and prints weak: dry it, store it sealed.'],
+  ['The room', 'drafts and cold cause warping and cracks; ABS/ASA need an enclosure.'],
+  ['The filament', 'brands and colors differ: check the spool’s temperatures.'],
+  ['The printer', 'clean the bed, keep the nozzle clear, calibrate now and then.'],
+  ['The model', 'very thin walls or a tiny footprint can fail anyway.'],
+];
 const AI_NOTE = '<b>AI can make mistakes</b>, especially with little to go on. Say what the part is for, describe problems in the troubleshooter and add photos. The app’s safety checks catch settings that wouldn’t work, but read each change, and do a small test print when it matters.';
-const KEY_NOTE = 'The app needs an <b>Anthropic API key</b> to use AI on its own: it sends Claude pictures of your model, the slice results and your settings, and puts the answers straight into the app. A chatbot can’t (the free chatbot mode means copy and paste every time). Pay-as-you-go, no subscription: most analyses cost a few cents (about 4–10¢ with Sonnet; $5 lasts 60+). Create a key at <b>platform.claude.com → API keys</b>, then ⚙ Settings → paste → <b>Save settings</b>. Total cost so far: your API keys page.';
+const KEY_NOTE = 'The app needs an <b>Anthropic API key</b> to use AI on its own: it sends Claude pictures of your model, the slice results and your settings, and puts the answers straight into the app. A chatbot can’t (the free chatbot mode means copy and paste every time). Pay-as-you-go, no subscription: most analyses cost a few cents (about 4–20¢ depending on the Claude model; $5 lasts dozens). The app shows the cost before each request. Create a key at <b>platform.claude.com → API keys</b>, then ⚙ Settings → paste → <b>Save settings</b>. Total cost so far: your API keys page.';
 
 // one-line versions for the 1-page sheet (the booklet has the full explanations with pictures)
 const QUICK_WORDS = [
@@ -106,7 +124,7 @@ function quickHtml() {
   .cols { display: grid; grid-template-columns: 1.05fr 1fr; gap: 10px; }
   section { margin-bottom: 7px; }
   .steps td:first-child { width: 20px; }
-  .wordgrid div { margin-bottom: 1px; }
+  .wordgrid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } .wordgrid div { margin-bottom: 1px; }
   .box ul { margin: 2px 0 3px; padding-left: 14px; } .box li { margin-bottom: 1px; }
   </style></head><body>
   <div class="head"><h1>AI 3D Print Advisor Studio · Cheat sheet</h1><small>version ${VERSION} · keep it next to your printer</small></div>
@@ -118,10 +136,10 @@ function quickHtml() {
       <p style="margin:3px 0 0">For a failed print: <b>Print history → Troubleshoot…</b>, paint where it failed, add photos.</p></section>
   </div><div>
     <section class="box"><h2>Why a print can still fail</h2><p style="margin:0">The app picks settings. These happen outside it:</p>
-      <ul>${FACTORS.map(([t, d]) => `<li><b>${t}.</b> ${d}</li>`).join('')}</ul><p style="margin:0">${AI_NOTE}</p></section>
-    <section class="box key" style="margin-top:7px"><h2>Your AI key</h2><p style="margin:0">${KEY_NOTE}</p></section>
-    <section style="margin-top:7px"><h2>Color remix in 5 clicks</h2><p style="margin:0"><b>Color remix…</b> → <b>Identify parts with AI</b> → <b>Confirm parts</b> → <b>Generate</b> → <b>Apply to model</b>.</p></section>
-    <section><h2>Words to know</h2><div class="wordgrid">${QUICK_WORDS.map(([w, d]) => `<div><b>${w}:</b> ${d}</div>`).join('')}</div>
+      <ul>${FACTORS_SHORT.map(([t, d]) => `<li><b>${t}:</b> ${d}</li>`).join('')}</ul><p style="margin:0"><b>AI can make mistakes</b>: say what the part is for, read each change, and test-print when it matters.</p></section>
+    <section class="box key" style="margin-top:7px"><h2>Your AI key</h2><p style="margin:0">An <b>Anthropic API key</b> lets the app ask Claude by itself (pay-as-you-go, about 4–20¢ per analysis, cost shown first). Create one at <b>platform.claude.com → API keys</b>, then ⚙ Settings → paste → <b>Save settings</b>. No key? <b>Free chatbot</b> mode: copy and paste with ChatGPT, Claude or Gemini.</p></section>
+    <section style="margin-top:7px"><h2>More to try</h2><table>${MORE.map(([t, d]) => `<tr><td style="width:27%"><b>${t}</b></td><td>${d}</td></tr>`).join('')}</table></section>
+    <section><h2>Words to know</h2><div class="wordgrid">${QUICK_WORDS.filter(([w]) => !/^(Nozzle|Bed|Filament \/ spool|Orientation|Purge|Stringing)/.test(w)).map(([w, d]) => `<div><b>${w}:</b> ${d}</div>`).join('')}</div>
       <p style="margin:3px 0 0">Every word, with pictures: <b>Glossary</b> in the app (or the booklet).</p></section>
   </div></div>
   <div class="foot">Free and open source · github.com/jtroberts83/AI-Print-Advisor-Studio · Not affiliated with Snapmaker or Anthropic.</div>
@@ -144,6 +162,7 @@ function bookletHtml() {
     ['Elephant’s foot (bottom bulges)', 'Bed too hot; first layer squashed.', 'Lower bed a few degrees; check Z offset.'],
     ['Color mixing at changes', 'Too little purge between colors.', 'More purge; keep the prime tower.'],
     ['Zits and seams', 'Where each loop starts and ends.', 'Seam position “aligned” or “back”; dry filament.'],
+    ['Print stopped partway', 'Cancelled, a failure, or the filament ran out.', 'Print history shows the layer and height it stopped at; ✂ Print the rest… makes a 3MF of just the top part to print and glue on.'],
   ];
   return `<!doctype html><html><head><meta charset="utf-8"><style>${CSS}
   body { font-size: 9.6pt; line-height: 1.42; }
@@ -171,16 +190,13 @@ function bookletHtml() {
     <section><h2>Buttons at the top</h2><table>${BUTTONS.map(([b, d]) => `<tr><td style="width:110px"><span class="kbd">${b}</span></td><td>${d}</td></tr>`).join('')}</table></section>
     <section><h2>Mouse</h2><table><tr><td style="width:110px"><b>Drag</b></td><td>Turn the model</td></tr><tr><td><b>Scroll</b></td><td>Zoom</td></tr><tr><td><b>Right-drag</b></td><td>Turn while painting (Color remix, troubleshooter)</td></tr></table></section>
     <section><h2>More things the app does</h2><table>
-      <tr><td style="width:150px"><b>Compare slices</b></td><td>Slice Fine, Fast and Recommended versions side by side: how it looks, how strong, how long.</td></tr>
-      <tr><td><b>Color remix</b></td><td>Color remix… → Identify parts with AI → Confirm parts → Generate → Apply to model. Uses filament from your library.</td></tr>
-      <tr><td><b>Filament library</b></td><td>Filament → + Add filament, or 📷 From screenshot (drop or Ctrl+V an order page). Track spools and locations.</td></tr>
-      <tr><td><b>Troubleshooter</b></td><td>Print history → Troubleshoot… → paint where it failed → add photos → Troubleshoot with Claude.</td></tr>
-      <tr><td><b>MakerWorld files</b></td><td>Open them here first: the app converts Bambu Lab files for a Snapmaker U1 or another non-Bambu printer.</td></tr>
+      ${MORE.map(([t, d]) => `<tr><td style="width:150px"><b>${t}</b></td><td>${d}</td></tr>`).join('')}
+      <tr><td><b>Troubleshooter</b></td><td>Print history → Troubleshoot… → paint where it failed → add photos (from your phone too) → Troubleshoot with Claude → 💾 Save fixed 3MF.</td></tr>
       <tr><td><b>Guided tour</b></td><td>⚙ Settings → Take the guided tour again.</td></tr></table></section>
   </div>
   <div class="page">
     <div class="box key"><h2>Setting up: your AI key</h2><p style="margin:0 0 6px">${KEY_NOTE}</p>
-      <p style="margin:0"><b>In ⚙ Settings you also set:</b> your printers (Find printers on my network, or type the address you open Fluidd/Mainsail with), where Snapmaker Orca is, your Claude model (Sonnet is the best balance; Haiku is cheapest; Opus is most careful), your experience level and the word explanations.</p></div>
+      <p style="margin:0"><b>In ⚙ Settings you also set:</b> your printers (Find printers on my network, or type the address you open Fluidd/Mainsail with), where Snapmaker Orca is, your Claude model (Sonnet is the best balance; Haiku is cheapest; Opus is most careful), your experience level and the word explanations, and (each in its own tab) <b>Phone access</b>, <b>Spool tags (NFC)</b> and the <b>Print Monitor</b>’s alerts.</p></div>
     <div class="box"><h2>Why a print can still fail (and it’s not the settings)</h2>
       <p style="margin:0 0 4px">The app chooses settings. A lot of what decides a print happens outside it, so even the best settings can’t promise a perfect print:</p>
       <ul style="margin:0 0 6px; padding-left: 18px">${FACTORS.map(([t, d]) => `<li><b>${t}.</b> ${d}</li>`).join('')}</ul>

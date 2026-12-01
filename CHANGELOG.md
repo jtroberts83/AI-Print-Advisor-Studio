@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.63.3
+- **Updated cheat sheet and booklet** (Glossary → cheat sheets, or `docs/cheat-sheets`). Both now cover what the
+  app has gained since 2.27: See it in place, filament finishes, fuzzy skin, Color gaps, Amazon orders, spool tags,
+  the phone, print stats, reports and certificates, the Print Monitor, and editable text in MakerWorld files. There
+  are new rows for **✎ Change toolheads**, **Find models** and **✂ Print the rest…**, and the AI cost range is
+  updated. The cheat sheet still fits on one page.
+
 ## 2.63.2
 - **Fixed: the guided tour couldn't open its sample rocket** (since 2.58.0). It said "Could not open the file" and
   the 3D view stayed empty. The tour works again, and a new test makes sure a new feature can't break it the same way.
