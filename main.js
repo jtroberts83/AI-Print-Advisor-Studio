@@ -191,10 +191,30 @@ function cleanUpAfterUpdate() {
   for (const d of ['app-old', 'update-extra']) fs.rm(path.join(L.root, d), { recursive: true, force: true }).catch(() => {});
 }
 
+// a stale profile index is rebuilt in a worker, so the window keeps responding (it can take most of a minute)
+function rebuildProfileIndex(exe, opts) {
+  return new Promise((resolve) => {
+    const { Worker } = require('worker_threads');
+    let w;
+    try { w = new Worker(path.join(__dirname, 'src', 'profile-index-worker.js'), { workerData: { exe, ...opts } }); } catch (e) { return resolve({ ok: false, error: e.message }); }
+    const timer = setTimeout(() => { w.terminate(); resolve({ ok: false, error: 'took over 3 minutes' }); }, 180000);
+    w.once('message', (m) => { clearTimeout(timer); resolve(m || { ok: false }); });
+    w.once('error', (e) => { clearTimeout(timer); resolve({ ok: false, error: e.message }); });
+    w.once('exit', () => { clearTimeout(timer); resolve({ ok: false, error: 'stopped' }); });
+  });
+}
 async function setupSlicer() {
   const cfg = await readConfig();
   const exe = cfg.slicerPath || candidateExecutables()[0] || null;
-  S.lib = new ProfileLibrary(exe, { cacheFile: path.join(app.getPath('userData'), 'profile-index.json'), machine: cfg.machine || undefined });
+  const opts = { cacheFile: path.join(app.getPath('userData'), 'profile-index.json'), machine: cfg.machine || undefined };
+  let current = true;
+  try { current = ProfileLibrary.indexIsCurrent(exe, opts); } catch {}
+  if (!current) {
+    startup('Snapmaker Orca’s profiles changed: re-reading them (this can take a minute)…', 60);
+    const r = await rebuildProfileIndex(exe, opts);
+    logLine(r.ok ? `startup: Snapmaker Orca profiles re-indexed in ${(r.ms / 1000).toFixed(1)} s` : `startup: re-indexing profiles in the background failed (${r.error}); doing it here`);
+  }
+  S.lib = new ProfileLibrary(exe, opts);
   S.slicer = new Slicer({ exe, lib: S.lib, workDir: path.join(app.getPath('userData'), 'work') });
   // the selected printer's facts drive conversion, checks and the printer check before saving or sending
   try { if (S.lib.available) setMachine(S.lib.machineFacts()); } catch (e) { logLine('printer facts unavailable:', e.message); }
@@ -3644,6 +3664,9 @@ else {
     cleanUpAfterUpdate();
     scheduleUpdateChecks();
     logLine(`started AI 3D Print Advisor Studio ${require('./package.json').version} on ${process.platform} ${process.arch}`); // the log always exists, for bug reports
+    // a busy main thread freezes the window ("Not responding"): long stalls go in the log, for bug reports
+    { let last = Date.now(); setInterval(() => { const n = Date.now(), gap = n - last - 1000; if (gap > 4000) logLine(`main thread was busy for ${(gap / 1000).toFixed(1)} s`); last = n; }, 1000).unref(); }
+    const t0 = Date.now();
     S.ready = (async () => {
       try {
         startup('Reading your settings and print log…', 15);
@@ -3657,6 +3680,7 @@ else {
         const info = slicerInfo();
         startup(info.available ? `Ready. Snapmaker Orca found with ${info.filaments.length} U1 filament presets.` : 'Ready. Snapmaker Orca wasn’t found, so slicing is off until you set it in Settings.', 100, true, !info.available);
         setTimeout(() => pruneOldFiles().catch(() => {}), 15000); // housekeeping, after startup
+        if (Date.now() - t0 > 5000) logLine(`startup took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       } catch (e) {
         S.printLog = S.printLog || await new PrintLog(app.getPath('userData')).load();
         startup(`Started with a problem: ${e.message}`, 100, true, true);

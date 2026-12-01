@@ -179,6 +179,20 @@ class ProfileLibrary {
     return best;
   }
 
+  // Is the cached index still right for this slicer install? (cheap: a few file dates, no profiles read). When it
+  // isn't, the app rebuilds it in a worker thread first (src/profile-index-worker.js), so reading hundreds of
+  // profile files never freezes the window.
+  static indexIsCurrent(exe, { cacheFile, machine } = {}) {
+    const dir = profilesDirFor(exe);
+    if (!dir || !cacheFile) return true;
+    const kind = slicerKindFor(exe);
+    const probe = Object.create(ProfileLibrary.prototype);
+    Object.assign(probe, { exe, kind, dir });
+    const cached = readJson(cacheFile);
+    const want = machine || (SLICERS[kind] || SLICERS['snapmaker-orca']).defaultMachine;
+    return !!(cached && cached.stamp === probe.installStamp() && cached.dir === dir && cached.machine === want);
+  }
+
   // changes when the slicer is updated (or downloads newer printer profiles)
   installStamp() {
     const parts = [this.kind];

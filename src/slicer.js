@@ -19,6 +19,7 @@ const U1_TEMPLATE = require('./u1-template-settings.json');
 const { BY_KEY, CURATED, validate } = require('./orca-settings');
 const { DEFAULT_MACHINE } = require('./profiles');
 const { getMachine } = require('./machine');
+const { keepTextInfoZip } = require('./textinfo');
 
 // Creator settings worth carrying over when converting someone else's project to the U1.
 // Speeds, accelerations and temperatures are machine/material specific, so they come from the U1 profiles instead.
@@ -253,6 +254,11 @@ class Slicer {
 
     // creator's own tuning survives conversion; colors follow the toolhead swatches
     const zip = await JSZip.loadAsync(buffer);
+    // the slicer's command line drops what makes text parts editable: put it back from the original
+    if (mode !== 'original') {
+      const kept = await keepTextInfoZip(await JSZip.loadAsync(originalBuffer), zip, { orca: true });
+      if (kept) notes.push(`Kept ${kept} text part${kept === 1 ? '' : 's'} editable as text (words, font and size).`);
+    }
     const legacy = await sanitizeZip(zip);
     if (legacy.length) notes.push(`Corrected ${legacy.length} out-of-range setting${legacy.length === 1 ? '' : 's'} from an older or different slicer, as ${this.label} does when opening the file: ${describeFixes(legacy)}.`);
     const base = JSON.parse(await zip.file('Metadata/project_settings.config').async('string'));
@@ -539,6 +545,9 @@ class Slicer {
     await fs.writeFile(input, buffer);
     const r = await this.run([...this.allowNewer(), '--outputdir', dir, '--export-3mf', 'export.3mf', input], dir);
     if (!fss.existsSync(out)) throw this.failure(r, `${this.label} couldn’t export the project`);
+    // text parts stay editable (the command line drops their text settings)
+    const zip = await JSZip.loadAsync(await fs.readFile(out));
+    if (await keepTextInfoZip(await JSZip.loadAsync(buffer), zip, { orca: !/bambu/i.test(this.label || '') })) return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     return fs.readFile(out);
   }
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.63.1
+- **Text stays editable as text in Snapmaker Orca.** Labels and other text made with Bambu Studio's text tool
+  (common in MakerWorld files) used to arrive in the U1 file as plain parts. Snapmaker Orca's command line drops
+  the text settings when it converts a project, and Snapmaker Orca can't read Bambu's text format anyway. The app
+  now writes each text part in Snapmaker Orca's own text format (the words, font, size, boldness, depth and "on
+  surface"), so you can right-click it and edit the text. The part looks the same until you change it. When
+  exporting for Bambu printers, Bambu's own text settings are kept.
+- **No more "Not responding" while the app re-reads Snapmaker Orca's profiles.** When Snapmaker Orca's profiles
+  change, the app re-reads several hundred profile files. This now happens in the background, with a message on
+  the start-up screen, instead of freezing the window. The app's log (Help → Open Log Folder) also notes any
+  start-up that takes more than 5 seconds, and any time the app is busy for more than 4 seconds, to help track down
+  slowdowns.
+
 ## 2.63.0
 - **🌀 Fuzzy skin preview.** A new button above the 3D view opens a window for trying Snapmaker Orca's fuzzy skin before
   you print. You can change all of its settings: where it goes, noise type, thickness, point distance, feature size,
