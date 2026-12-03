@@ -237,7 +237,7 @@ Click **Filament** (top right). Click **Back to model** to return.
 
 Click **Print labels** (on a filament, on spools ticked in **Spools**, or **Settings → Print labels for all in-stock spools**). The **Print labels** window shows the sheets before you print:
 
-- **Labels**: pick your label sheet: Avery 5160, 5161, 5162, 5163, 5164 and 5167, the 1½" and 2" square sheets (22805, 22806), the 2" and 2½" round sheets (22807, 5294), or a label printer roll (DYMO 30334, 30336, 30252 sizes). Bigger labels show more (nozzle, bed and drying temperatures); the smallest show just the color, type and spool number. Text that's too long shrinks to fit, so nothing overlaps.
+- **Labels**: pick your label sheet: Avery 5160, 5161, 5162, 5163, 5164 and 5167, the 1½" and 2" square sheets (22805, 22806), the 2" and 2½" round sheets (22807, 5294), Premium Label Supply PLS171 and Spartan Industrial R009 (2⅝ × 2 in), a label printer roll (DYMO 30334, 30336, 30252 sizes), or **Custom sheet**: enter your sheet's label size, labels across and down, margins and gaps (they're on the label maker's template). Bigger labels show more (nozzle, bed and drying temperatures); the smallest show just the color, type and spool number. Text that's too long shrinks to fit, so nothing overlaps.
 - **Types**: each filament type (PLA, PETG, PCTG, TPU, ABS…) prints on its own sheets, with the type and sheet number in the top margin. Untick types you don't need.
 - **Colors in rainbow order**: white, natural, grey and black first, then red, orange, yellow, green, blue, purple and pink, then wood, tan and brown. There's one label per spool, so spools of the same color sit together.
 - **Start at label**: to use up a partly used sheet, enter the first free label (count across, then down).

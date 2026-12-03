@@ -12,6 +12,8 @@
     { id:'5163', name:'Avery 5163 / 8163', size:'2 × 4 in', kind:'wide', w:4, h:2, cols:2, rows:5, x0:0.1625, y0:0.5, dx:4.1875, dy:2, qr:1.3, sw:0.45, swh:1.7, f:[15, 9.5], show:['brand','typefin','noz','bed','dry','id'] },
     { id:'5164', name:'Avery 5164 / 8164', size:'3⅓ × 4 in', kind:'card', w:4, h:10 / 3, cols:2, rows:3, x0:0.15625, y0:0.5, dx:4.1875, dy:10 / 3, qr:1.45, band:0.75, f:[20, 11], show:['brand','typefin','noz','bed','dry','id'] },
     { id:'5167', name:'Avery 5167 / 8167', size:'½ × 1¾ in', kind:'tiny', w:1.75, h:0.5, cols:4, rows:20, x0:0.28125, y0:0.5, dx:2.0625, dy:0.5, qr:0, f:[8, 6.3], show:['typeid'] },
+    { id:'pls171', name:'Premium Label Supply PLS171', size:'2⅝ × 2 in', kind:'square', w:2.625, h:2, cols:3, rows:5, x0:0.1875, y0:0.5, dx:2.75, dy:2, qr:0.75, band:0.2, f:[13, 8.5], show:['brand','typefin','noz','bed'] },
+    { id:'r009', name:'Spartan Industrial R009', size:'2⅝ × 2 in', kind:'square', w:2.625, h:2, cols:3, rows:5, x0:0.1937, y0:0.4956, dx:2.75, dy:2, qr:0.75, band:0.2, f:[13, 8.5], show:['brand','typefin','noz','bed'] },
     { id:'22805', name:'Avery 22805 square', size:'1½ × 1½ in', kind:'square', w:1.5, h:1.5, cols:4, rows:6, x0:0.625, y0:0.625, dx:1.9167, dy:1.65, qr:0.5, band:0.17, f:[10, 7], show:['brand','typefin','temps'] },
     { id:'22806', name:'Avery 22806 square', size:'2 × 2 in', kind:'square', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:0.7, band:0.2, f:[13, 8.5], show:['brand','typefin','noz','bed'] },
     { id:'22807', name:'Avery 22807 round', size:'2 in round', kind:'round', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:0.55, ring:0.1, f:[11, 7.5], show:['brand','typefin','temps'] },
@@ -21,7 +23,27 @@
     { id:'roll-30252', name:'Label printer roll', size:'1⅛ × 3½ in (e.g. DYMO 30252)', roll:true, kind:'strip', w:3.5, h:1.125, qr:0.85, f:[11, 7.5], show:['brand','typefin','temps','id'] },
   ];
   const OLD = { sheet:'5160', roll:'roll-30334' };   // the two formats before 2.64
-  const format = (id) => FORMATS.find(f => f.id === (OLD[id] || id)) || FORMATS[0];
+
+  // A sheet the user measured (Custom sheet): c = { shape:'rect'|'round', w, h, cols, rows, x0, y0, dx, dy } in inches.
+  // The layout, font sizes and QR code follow the label size.
+  const CUSTOM_DEFAULT = { shape:'rect', w:2.5, h:2.5, cols:3, rows:4, x0:0.5, y0:0.5, dx:2.75, dy:2.5 };
+  function customFormat(c) {
+    const n = (v, d, lo, hi) => { v = +v; return Number.isFinite(v) && v >= lo && v <= hi ? v : d; };
+    const D = CUSTOM_DEFAULT, round = c && c.shape === 'round';
+    const w = n(c?.w, D.w, 0.4, 8.5), h = round ? w : n(c?.h, D.h, 0.4, 11);
+    const cols = Math.round(n(c?.cols, D.cols, 1, 20)), rows = Math.round(n(c?.rows, D.rows, 1, 40));
+    const dx = Math.max(w, n(c?.dx, w + 0.125, 0, 8.5)), dy = Math.max(h, n(c?.dy, h, 0, 11));
+    const m = Math.min(w, h);
+    const base = { id:'custom', name:'Custom sheet', size:`${+w.toFixed(3)} × ${+h.toFixed(3)} in${round ? ' round' : ''}`, custom:true, shape: round ? 'round' : 'rect',
+      w, h, cols, rows, x0:n(c?.x0, D.x0, 0, 8), y0:n(c?.y0, D.y0, 0, 10), dx, dy };
+    const fs = (k, lo, hi) => +Math.max(lo, Math.min(hi, m * k)).toFixed(1);
+    if (round) return { ...base, kind:'round', ring:+(w * 0.05).toFixed(3), qr: w >= 1.5 ? +(w * 0.27).toFixed(2) : 0, f:[fs(5.5, 7, 16), fs(3.75, 5.5, 10)], show: w >= 2.3 ? ['brand','typefin','noz','bed'] : w >= 1.5 ? ['brand','typefin','temps'] : ['typeid'] };
+    if (h <= 0.65) return { ...base, kind:'tiny', qr:0, f:[fs(16, 6, 10), fs(12.5, 5.5, 8)], show:['typeid'] };
+    if (h <= 1.2) return { ...base, kind:'strip', qr: w >= 1.8 ? +(h - 0.18).toFixed(2) : 0, f:[fs(10, 8, 12), fs(7.2, 6, 8.5)], show: h >= 0.9 ? ['brand','typefin','temps','id'] : ['brand','typefin','id'] };
+    if (w >= 3 && h <= 2.3) return { ...base, kind:'wide', qr:+Math.min(h - 0.3, 1.4).toFixed(2), sw:0.45, swh:+(h - 0.3).toFixed(2), f:[fs(7.5, 11, 16), fs(4.8, 8, 10)], show: h >= 1.6 ? ['brand','typefin','noz','bed','dry','id'] : ['brand','typefin','noz','bed','id'] };
+    return { ...base, kind:'square', band:+Math.min(0.3, h * 0.1).toFixed(2), qr:+Math.min(1.1, h * 0.36, w * 0.4).toFixed(2), f:[fs(6.5, 9, 18), fs(4.3, 6.3, 11)], show: h >= 1.9 ? ['brand','typefin','noz','bed'] : ['brand','typefin','temps'] };
+  }
+  const format = (id, custom) => id === 'custom' ? customFormat(custom) : FORMATS.find(f => f.id === (OLD[id] || id)) || FORMATS[0];
   const perPage = (fmt) => fmt.roll ? 1 : fmt.cols * fmt.rows;
 
   // ---- rainbow order -------------------------------------------------------------------------------------------
@@ -159,7 +181,7 @@
     }
   }
 
-  const api = { FORMATS, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, pageCss, fitText, TYPE_ORDER };
+  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, pageCss, fitText, TYPE_ORDER };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SpoolLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);

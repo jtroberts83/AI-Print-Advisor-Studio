@@ -658,7 +658,7 @@ function renderSettings(fil) {
     <div class="panel"><h3>Alerts &amp; display</h3>
       <div class="setrow"><span class="grow">Low-stock warning at (opened spools)</span><input type="number" min="0" step="10" style="width:90px" value="${state.settings.low}" data-lowth> g</div>
       <div class="setrow"><span class="grow">Theme</span><select class="sel" data-theme-sel>${['auto','light','dark'].map(t => `<option ${t === state.settings.theme ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div class="setrow"><span class="grow">Spool labels</span><select class="sel" data-label-sel>${SpoolLabels.FORMATS.map(f => `<option value="${f.id}" ${SpoolLabels.format(state.settings.label).id === f.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}</option>`).join('')}</select></div>
+      <div class="setrow"><span class="grow">Spool labels</span><select class="sel" data-label-sel>${SpoolLabels.FORMATS.map(f => `<option value="${f.id}" ${labelFormat().id === f.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}</option>`).join('')}<option value="custom" ${labelFormat().custom ? 'selected' : ''}>Custom sheet (set it up in Print labels)</option></select></div>
     </div>
     <div class="panel"><h3>Backup &amp; data</h3>
       <p class="muted" style="margin:0 0 8px;font-size:13px">Everything is saved by the app on this computer, with a copy kept each day for two weeks (<a href="#" data-open-backups>open that folder</a>). Download a backup to move your filament to another computer.</p>
@@ -1193,6 +1193,12 @@ function shrinkImage(file) {
 // The Print labels window: pick the label sheet, which filament types to print (each type on its own sheets, colors in
 // rainbow order) and where to start on a partly used sheet, see the sheets at a glance, then print (renderer/filament/labels.js).
 const LB = window.SpoolLabels;
+// the custom sheet's measurements (inches): gaps between labels are kept, the pitch is worked out from them
+const labelCustom = () => ({ ...LB.CUSTOM_DEFAULT, gx: 0.25, gy: 0, ...(state.settings.labelCustom || {}) });
+function labelFormat() {
+  const c = labelCustom();
+  return LB.format(state.settings.label, { ...c, dx: +c.w + +c.gx, dy: (c.shape === 'round' ? +c.w : +c.h) + +c.gy });
+}
 let lbJob = null;   // { items, types:Set }
 function labelItem(s, f) {
   const typ = TYPICAL[f.type] || {};
@@ -1211,7 +1217,7 @@ function printLabels(ids) {
   renderLabelDlg();
 }
 function labelPages() {
-  const fmt = LB.format(state.settings.label);
+  const fmt = labelFormat();
   const groups = LB.groupByType(lbJob.items.filter(i => lbJob.types.has(i.type || 'Other')));
   return { fmt, groups, pages: LB.paginate(fmt, groups, lbJob.startAt) };
 }
@@ -1227,11 +1233,13 @@ function renderLabelDlg() {
   const sheetsOf = (t) => pages.filter(p => p.type === t).length;
   const sum = !n ? 'Tick at least one type.' : fmt.roll ? `${n} label${n === 1 ? '' : 's'}, one per spool.`
     : `${n} label${n === 1 ? '' : 's'} on ${pages.length} sheet${pages.length === 1 ? '' : 's'}: ${groups.map(g => `${esc(g.type)} ${sheetsOf(g.type)}`).join(' · ')}.`;
-  const focus = document.activeElement && document.activeElement.dataset && Object.keys(document.activeElement.dataset)[0];
+  const ae = document.activeElement, fk = ae && ae.closest && ae.closest('#lbdlg') && Object.keys(ae.dataset || {})[0];
+  const focus = fk ? `[data-${fk.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}${ae.dataset[fk] ? `="${CSS.escape(ae.dataset[fk])}"` : ''}]` : '';
   box.innerHTML = `<h2>Print labels</h2>
     <p class="muted" style="margin:0;font-size:13.5px">One label per spool. Each type gets its own sheets, colors in rainbow order (white, natural, grey and black first, browns last).</p>
     <div class="lbopts">
-      <span>Labels</span><select class="sel" data-lb-fmt>${LB.FORMATS.map(f => `<option value="${f.id}" ${f.id === fmt.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}${f.roll ? '' : `, ${LB.perPage(f)} per sheet`}</option>`).join('')}</select>
+      <span>Labels</span><select class="sel" data-lb-fmt>${LB.FORMATS.map(f => `<option value="${f.id}" ${f.id === fmt.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}${f.roll ? '' : `, ${LB.perPage(f)} per sheet`}</option>`).join('')}<option value="custom" ${fmt.custom ? 'selected' : ''}>Custom sheet: enter its measurements…</option></select>
+      ${fmt.custom ? customLabelRow(fmt) : ''}
       <span>Types</span><div class="lbtypes">${counts.map(([t, c]) => `<label class="${lbJob.types.has(t) ? 'on' : ''}"><input type="checkbox" data-lb-type="${esc(t)}" ${lbJob.types.has(t) ? 'checked' : ''}>${esc(t)} <small>${c}</small></label>`).join('')}</div>
       ${fmt.roll ? '' : `<span>Start at</span><div>label <input type="number" class="lbnum" min="1" max="${LB.perPage(fmt)}" value="${lbJob.startAt}" data-lb-start> <span class="muted" style="font-size:13px">on the first sheet (to use up a partly used sheet: count across, then down)</span></div>`}
       <span>Line up</span><div>move <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.x}" data-lb-nx> mm right, <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.y}" data-lb-ny> mm down
@@ -1248,7 +1256,21 @@ function renderLabelDlg() {
     w.style.width = pg.offsetWidth * k + 'px'; w.style.height = pg.offsetHeight * k + 'px';
   }
   LB.fitText(prev);
-  if (focus) box.querySelector(`[data-${focus.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}]`)?.focus();
+  if (focus) box.querySelector(focus)?.focus();
+}
+// The custom sheet's measurements, from the sheet's template (its PDF or Word file lists them) or a ruler.
+function customLabelRow(fmt) {
+  const c = labelCustom(), round = c.shape === 'round';
+  const num = (k, label, step = 0.0625, hint = '') => `<label title="${esc(hint)}">${label} <input type="number" class="lbnum" step="${step}" min="0" value="${esc(c[k])}" data-lb-c="${k}"></label>`;
+  const right = fmt.x0 + (fmt.cols - 1) * fmt.dx + fmt.w, bottom = fmt.y0 + (fmt.rows - 1) * fmt.dy + fmt.h;
+  const off = right > 8.5 + 0.01 || bottom > 11 + 0.01;
+  return `<span>Sheet</span><div class="lbcustom">
+      <label>Shape <select data-lb-c="shape"><option value="rect" ${round ? '' : 'selected'}>Rectangle / square</option><option value="round" ${round ? 'selected' : ''}>Round</option></select></label>
+      ${num('w', round ? 'Diameter' : 'Width')} ${round ? '' : num('h', 'Height')} in ·
+      ${num('cols', 'Across', 1)} ${num('rows', 'Down', 1)} ·
+      ${num('x0', 'Left margin', 0.0625, 'Paper edge to the first label')} ${num('y0', 'Top margin', 0.0625, 'Paper edge to the first label')}
+      ${num('gx', 'Gap across', 0.0625, 'Space between two labels side by side (0 if they touch)')} ${num('gy', 'Gap down', 0.0625, 'Space between two labels one above the other (0 if they touch)')} in
+      <div class="muted" style="font-size:12.5px;margin-top:4px">${LB.perPage(fmt)} labels per sheet. The numbers are on the sheet's template (PDF or Word file) from the label maker, or measure a sheet with a ruler.${off ? ' <b style="color:var(--danger)">These labels run off the page: check the numbers.</b>' : ''}</div></div>`;
 }
 function labelQrUrl(id) {
   if (!BOOT.linkBase || typeof window.qrcode !== 'function') return '';
@@ -1257,8 +1279,15 @@ function labelQrUrl(id) {
 $('#modal').addEventListener('change', e => {
   const t = e.target; if (!t.closest('#lbdlg') || !lbJob) return;
   if (t.matches('[data-lb-fmt]')) { state.settings.label = t.value; lbJob.startAt = 1; persist(); }
+  else if (t.matches('[data-lb-c]')) {
+    const k = t.dataset.lbC, c = labelCustom();
+    c[k] = k === 'shape' ? (t.value === 'round' ? 'round' : 'rect') : Math.max(0, +t.value || 0);
+    if (k === 'cols' || k === 'rows') c[k] = Math.max(1, Math.round(c[k]));
+    if ((k === 'w' || k === 'h') && c[k] < 0.4) c[k] = 0.4;
+    state.settings.labelCustom = c; lbJob.startAt = 1; persist();
+  }
   else if (t.matches('[data-lb-type]')) t.checked ? lbJob.types.add(t.dataset.lbType) : lbJob.types.delete(t.dataset.lbType);
-  else if (t.matches('[data-lb-start]')) lbJob.startAt = Math.max(1, Math.min(LB.perPage(LB.format(state.settings.label)), Math.round(+t.value) || 1));
+  else if (t.matches('[data-lb-start]')) lbJob.startAt = Math.max(1, Math.min(LB.perPage(labelFormat()), Math.round(+t.value) || 1));
   else if (t.matches('[data-lb-nx],[data-lb-ny]')) {
     const v = Math.max(-10, Math.min(10, Math.round((+t.value || 0) * 2) / 2));
     state.settings.labelNudge = { ...(state.settings.labelNudge || { x: 0, y: 0 }), [t.matches('[data-lb-nx]') ? 'x' : 'y']: v }; persist();

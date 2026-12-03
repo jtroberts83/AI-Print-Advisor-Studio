@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.64.1
+- **More label sheets in Print labels:** Premium Label Supply **PLS171** and Spartan Industrial **R009** (both 2⅝ × 2 in,
+  15 per sheet), measured from their own templates.
+- **Custom sheet**: for any other label sheet, enter its shape (rectangle, square or round), label size, labels across
+  and down, margins and gaps (all on the maker's template, or measure a sheet). The label layout, text size and QR code
+  follow the size, and the app warns if the numbers run off the page.
+
 ## 2.64.0
 - **Spool labels you can actually read.** Labels used to overflow into each other on the Avery 5160 sheet. They are
   rebuilt: each label sits exactly on its Avery position, every fact gets its own line, and text that's too long

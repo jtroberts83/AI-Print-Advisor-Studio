@@ -68,3 +68,26 @@ test('label HTML escapes text, puts labels on the grid and the type in the margi
   assert.doesNotMatch(L.labelHtml(L.format('5167'), x), /lb-qr/); // too small for a QR code
   for (const f of L.FORMATS) assert.match(L.labelHtml(f, x), /Red &lt;b&gt;/);
 });
+
+test('PLS171 and Spartan R009 (2 5/8 x 2 in, 15 per sheet) match their templates', () => {
+  for (const id of ['pls171', 'r009']) {
+    const f = L.format(id);
+    assert.deepStrictEqual([f.w, f.h, f.cols, f.rows, L.perPage(f)], [2.625, 2, 3, 5, 15]);
+  }
+  assert.strictEqual(L.format('pls171').x0, 0.1875);
+  assert.strictEqual(L.format('r009').y0, 0.4956);
+});
+
+test('a custom sheet takes the measurements, keeps them sane and picks a layout for the size', () => {
+  const sq = L.format('custom', { shape: 'rect', w: 2.5, h: 2.5, cols: 3, rows: 4, x0: 0.5, y0: 0.5, dx: 2.75, dy: 2.5 });
+  assert.deepStrictEqual([sq.kind, sq.w, sq.h, L.perPage(sq), sq.dx], ['square', 2.5, 2.5, 12, 2.75]);
+  assert.ok(sq.qr > 0.5 && sq.f[0] >= 9);
+  const rd = L.format('custom', { shape: 'round', w: 2, h: 9, cols: 3, rows: 4, x0: 0.625, y0: 0.625, dx: 1 });
+  assert.deepStrictEqual([rd.kind, rd.h, rd.dx], ['round', 2, 2]);   // round: height = diameter; pitch never below the size
+  assert.strictEqual(L.format('custom', { w: 1.75, h: 0.5 }).kind, 'tiny');
+  assert.strictEqual(L.format('custom', { w: 2.625, h: 1 }).kind, 'strip');
+  assert.strictEqual(L.format('custom', { w: 4, h: 2 }).kind, 'wide');
+  const bad = L.format('custom', { w: 'x', h: -3, cols: 0, rows: 1e9 });
+  assert.ok(bad.w > 0 && bad.h > 0 && bad.cols >= 1 && bad.rows <= 40);
+  for (const f of [sq, rd]) assert.match(L.labelHtml(f, { id: '1', name: 'Red', type: 'PLA', brand: 'B', qr: 'data:,' }), /Red/);
+});
