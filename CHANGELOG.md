@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.64.0
+- **Spool labels you can actually read.** Labels used to overflow into each other on the Avery 5160 sheet. They are
+  rebuilt: each label sits exactly on its Avery position, every fact gets its own line, and text that's too long
+  shrinks to fit instead of spilling over.
+- **A Print labels window with a preview** of every sheet before printing:
+  - **Pick your label sheet**: Avery 5160, 5161, 5162, 5163, 5164, 5167, 22805 and 22806 (square), 22807 and 5294
+    (round), or a label-printer roll (DYMO 30334, 30336, 30252 sizes). Bigger labels show more; tiny ones show the
+    color, type and spool number.
+  - **One set of sheets per filament type** (PLA, PETG, PCTG, TPU, ABS…), labelled in the top margin. Untick types
+    you don't need.
+  - **Colors in rainbow order**: white, natural, grey and black first, then red through pink, then wood, tan and
+    brown. Two-color spools sort by their brightest color.
+  - **Start at label #** to use up a partly used sheet, and **Line up** (move by millimetres, with a test print
+    showing the label edges) for printers that print slightly off.
+
 ## 2.63.3
 - **Updated cheat sheet and booklet** (Glossary → cheat sheets, or `docs/cheat-sheets`). Both now cover what the
   app has gained since 2.27: See it in place, filament finishes, fuzzy skin, Color gaps, Amazon orders, spool tags,

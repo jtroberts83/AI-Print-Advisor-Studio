@@ -172,7 +172,7 @@ persist();
 function blankState() {
   return { v:2, locVer:3, seq:1, spools:{}, fil:{}, custom:[], deletedSrc:[],
            locations: DEFAULT_LOCATIONS.map(([name, printer], i) => ({ id:'L' + (i + 1), name, printer })),
-           settings: { low:150, empty:{}, reusable:'', theme:'auto', label:'sheet' } };
+           settings: { low:150, empty:{}, reusable:'', theme:'auto', label:'5160' } };
 }
 function filDef(fid) { return BASE.find(b => b.id === fid) || state.custom.find(c => c.id === fid); }
 function newSpool(fid, o = {}) {
@@ -658,9 +658,7 @@ function renderSettings(fil) {
     <div class="panel"><h3>Alerts &amp; display</h3>
       <div class="setrow"><span class="grow">Low-stock warning at (opened spools)</span><input type="number" min="0" step="10" style="width:90px" value="${state.settings.low}" data-lowth> g</div>
       <div class="setrow"><span class="grow">Theme</span><select class="sel" data-theme-sel>${['auto','light','dark'].map(t => `<option ${t === state.settings.theme ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div class="setrow"><span class="grow">Label format</span><select class="sel" data-label-sel>
-        <option value="sheet" ${state.settings.label === 'sheet' ? 'selected' : ''}>Avery 5160 sheet (1 × 2⅝ in, 30/page)</option>
-        <option value="roll" ${state.settings.label === 'roll' ? 'selected' : ''}>Label printer (2¼ × 1¼ in)</option></select></div>
+      <div class="setrow"><span class="grow">Spool labels</span><select class="sel" data-label-sel>${SpoolLabels.FORMATS.map(f => `<option value="${f.id}" ${SpoolLabels.format(state.settings.label).id === f.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}</option>`).join('')}</select></div>
     </div>
     <div class="panel"><h3>Backup &amp; data</h3>
       <p class="muted" style="margin:0 0 8px;font-size:13px">Everything is saved by the app on this computer, with a copy kept each day for two weeks (<a href="#" data-open-backups>open that folder</a>). Download a backup to move your filament to another computer.</p>
@@ -1192,36 +1190,94 @@ function shrinkImage(file) {
 // ======================================================================
 // Labels
 // ======================================================================
-// A QR code to the spool's page for phones (Phone access): the phone's camera opens it. None when that's off.
-function labelQr(id) {
-  if (!BOOT.linkBase || typeof window.qrcode !== 'function') return '';
-  try {
-    const q = window.qrcode(0, 'M');
-    q.addData(`${BOOT.linkBase}/s/${id}`);
-    q.make();
-    return `<img class="qr" alt="" src="${q.createDataURL(4, 0)}">`;
-  } catch { return ''; }
+// The Print labels window: pick the label sheet, which filament types to print (each type on its own sheets, colors in
+// rainbow order) and where to start on a partly used sheet, see the sheets at a glance, then print (renderer/filament/labels.js).
+const LB = window.SpoolLabels;
+let lbJob = null;   // { items, types:Set }
+function labelItem(s, f) {
+  const typ = TYPICAL[f.type] || {};
+  return { id: s.id, f, name: f.color, brand: [f.brand, f.line].filter(Boolean).join(' '), type: f.type, finish: f.finish,
+    weight: fmtKg(f.grams), noz: f.fx.nozzle || f.spec?.n || typ.nozzle || '', bed: f.fx.bed || f.spec?.b || typ.bed || '',
+    dry: f.fx.dry || f.spec?.d || typ.dry || '', bg: swatchStyle(f) };
 }
 function printLabels(ids) {
   if (!ids.length) return toast('No spools to label');
   const fil = Object.fromEntries(allFilaments().map(f => [f.id, f]));
-  const mode = state.settings.label;
-  const labels = ids.map(id => state.spools[id]).filter(Boolean).sort((a, b) => a.id.localeCompare(b.id)).map(s => {
-    const f = fil[s.fid], typ = TYPICAL[f.type] || {};
-    const noz = f.fx.nozzle || f.spec?.n || typ.nozzle, bed = f.fx.bed || f.spec?.b || typ.bed;
-    return `<div class="lbl"><span class="sw" style="${swatchStyle(f)}"></span><div class="t">
-      <b>${esc(f.color)}</b><span>${esc(f.brand)} ${esc(f.line)}</span>
-      <span>${esc(f.type)}${f.finish !== 'Standard' ? ' · ' + esc(f.finish) : ''} · ${fmtKg(f.grams)}</span>
-      <span>${noz ? '🌡 ' + esc(noz) + '°' : ''}${bed ? ' · bed ' + esc(bed) + '°' : ''}</span>
-      <span class="id">#${s.id}</span></div>${labelQr(s.id)}</div>`;
-  }).join('');
+  const items = ids.map(id => state.spools[id]).filter(s => s && fil[s.fid]).map(s => labelItem(s, fil[s.fid]));
+  if (!items.length) return toast('No spools to label');
+  lbJob = { items, types: new Set(items.map(i => i.type || 'Other')), startAt: 1, outline: false };
+  $('#modal').innerHTML = `<button class="x" data-close>×</button><div class="lbdlg" id="lbdlg"></div>`;
+  $('#overlay').classList.add('open');
+  renderLabelDlg();
+}
+function labelPages() {
+  const fmt = LB.format(state.settings.label);
+  const groups = LB.groupByType(lbJob.items.filter(i => lbJob.types.has(i.type || 'Other')));
+  return { fmt, groups, pages: LB.paginate(fmt, groups, lbJob.startAt) };
+}
+function renderLabelDlg() {
+  const box = $('#lbdlg'); if (!box || !lbJob) return;
+  const { fmt, groups, pages } = labelPages();
+  const nudge = state.settings.labelNudge || { x: 0, y: 0 };
+  const counts = LB.groupByType(lbJob.items).map(g => [g.type, g.items.length]);
+  const n = groups.reduce((t, g) => t + g.items.length, 0);
+  const qrOn = !!BOOT.linkBase;
+  // QR codes are made once per spool, only when this format has room for one
+  if (fmt.qr && qrOn) for (const it of lbJob.items) if (it.qr === undefined) it.qr = labelQrUrl(it.id);
+  const sheetsOf = (t) => pages.filter(p => p.type === t).length;
+  const sum = !n ? 'Tick at least one type.' : fmt.roll ? `${n} label${n === 1 ? '' : 's'}, one per spool.`
+    : `${n} label${n === 1 ? '' : 's'} on ${pages.length} sheet${pages.length === 1 ? '' : 's'}: ${groups.map(g => `${esc(g.type)} ${sheetsOf(g.type)}`).join(' · ')}.`;
+  const focus = document.activeElement && document.activeElement.dataset && Object.keys(document.activeElement.dataset)[0];
+  box.innerHTML = `<h2>Print labels</h2>
+    <p class="muted" style="margin:0;font-size:13.5px">One label per spool. Each type gets its own sheets, colors in rainbow order (white, natural, grey and black first, browns last).</p>
+    <div class="lbopts">
+      <span>Labels</span><select class="sel" data-lb-fmt>${LB.FORMATS.map(f => `<option value="${f.id}" ${f.id === fmt.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}${f.roll ? '' : `, ${LB.perPage(f)} per sheet`}</option>`).join('')}</select>
+      <span>Types</span><div class="lbtypes">${counts.map(([t, c]) => `<label class="${lbJob.types.has(t) ? 'on' : ''}"><input type="checkbox" data-lb-type="${esc(t)}" ${lbJob.types.has(t) ? 'checked' : ''}>${esc(t)} <small>${c}</small></label>`).join('')}</div>
+      ${fmt.roll ? '' : `<span>Start at</span><div>label <input type="number" class="lbnum" min="1" max="${LB.perPage(fmt)}" value="${lbJob.startAt}" data-lb-start> <span class="muted" style="font-size:13px">on the first sheet (to use up a partly used sheet: count across, then down)</span></div>`}
+      <span>Line up</span><div>move <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.x}" data-lb-nx> mm right, <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.y}" data-lb-ny> mm down
+        <label style="margin-left:12px;font-size:13.5px"><input type="checkbox" data-lb-outline ${lbJob.outline ? 'checked' : ''}> show label edges (test on plain paper)</label></div>
+    </div>
+    <div class="lbsum">${sum}${fmt.qr && !qrOn ? ' <span class="muted">QR codes appear when Settings → Phone access is on.</span>' : ''}${!fmt.qr ? ' <span class="muted">No QR code: these labels are too small.</span>' : ''}</div>
+    <div class="lbprev" id="lbprev">${pages.map(p => `<div class="lbpw">${LB.pageHtml(fmt, p, { nudge, outline: lbJob.outline })}</div>`).join('') || '<p class="muted">Nothing to print.</p>'}</div>
+    <p class="lbtip">In the print window choose <b>Scale: 100% / Actual size</b> (not “Fit to page”) and <b>Margins: None/Default</b>. First time with a new sheet? Print one page on plain paper with “show label edges”, hold it over a label sheet against a window, and move it with “Line up” if needed.</p>
+    <div class="lbact"><button class="btn" data-close>Close</button><button class="btn primary" data-lb-print ${pages.length ? '' : 'disabled'}>🖨 Print ${fmt.roll ? `${n} label${n === 1 ? '' : 's'}` : `${pages.length} sheet${pages.length === 1 ? '' : 's'}`}</button></div>`;
+  // scale the real-size pages to fit the preview, then shrink any text that doesn't fit its label
+  const prev = $('#lbprev'), k = fmt.roll ? Math.min(1.6, 300 / (fmt.w * 96)) : Math.min(0.62, (prev.clientWidth - 64) / 2 / (8.5 * 96));
+  for (const w of prev.querySelectorAll('.lbpw')) {
+    const pg = w.firstElementChild; pg.style.transform = `scale(${k})`;
+    w.style.width = pg.offsetWidth * k + 'px'; w.style.height = pg.offsetHeight * k + 'px';
+  }
+  LB.fitText(prev);
+  if (focus) box.querySelector(`[data-${focus.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}]`)?.focus();
+}
+function labelQrUrl(id) {
+  if (!BOOT.linkBase || typeof window.qrcode !== 'function') return '';
+  try { const q = window.qrcode(0, 'M'); q.addData(`${BOOT.linkBase}/s/${id}`); q.make(); return q.createDataURL(4, 0); } catch { return ''; }
+}
+$('#modal').addEventListener('change', e => {
+  const t = e.target; if (!t.closest('#lbdlg') || !lbJob) return;
+  if (t.matches('[data-lb-fmt]')) { state.settings.label = t.value; lbJob.startAt = 1; persist(); }
+  else if (t.matches('[data-lb-type]')) t.checked ? lbJob.types.add(t.dataset.lbType) : lbJob.types.delete(t.dataset.lbType);
+  else if (t.matches('[data-lb-start]')) lbJob.startAt = Math.max(1, Math.min(LB.perPage(LB.format(state.settings.label)), Math.round(+t.value) || 1));
+  else if (t.matches('[data-lb-nx],[data-lb-ny]')) {
+    const v = Math.max(-10, Math.min(10, Math.round((+t.value || 0) * 2) / 2));
+    state.settings.labelNudge = { ...(state.settings.labelNudge || { x: 0, y: 0 }), [t.matches('[data-lb-nx]') ? 'x' : 'y']: v }; persist();
+  } else if (t.matches('[data-lb-outline]')) lbJob.outline = t.checked;
+  else return;
+  renderLabelDlg();
+});
+$('#modal').addEventListener('click', e => {
+  if (!e.target.closest('[data-lb-print]') || !lbJob) return;
+  const { fmt } = labelPages();
+  const pages = [...document.querySelectorAll('#lbprev .lb-page')].map(pg => { const c = pg.cloneNode(true); c.style.transform = ''; return c.outerHTML; });
   const area = $('#printArea');
-  area.innerHTML = `<style>@page{${mode === 'roll' ? 'size:2.25in 1.25in;margin:0' : 'size:letter;margin:.5in .19in 0'}}</style><div class="${mode}">${labels}</div>`;
+  area.innerHTML = `<style>${LB.pageCss(fmt)}</style>${pages.join('')}`;
+  area.querySelectorAll('.lb-empty').forEach(x => x.remove());
   document.body.classList.add('printing');
-  const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+  const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done);
   setTimeout(() => window.print(), 50);
-}
+});
 
 // ======================================================================
 // Events

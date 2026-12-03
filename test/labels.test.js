@@ -1,0 +1,70 @@
+// Spool labels (renderer/filament/labels.js): formats, rainbow order, one set of sheets per type, partly used sheets.
+const test = require('node:test');
+const assert = require('node:assert');
+const L = require('../renderer/filament/labels.js');
+
+const it = (id, type, hex, name, fams = []) => ({ id, type, name, brand: 'B', f: { hex, fams } });
+
+test('every sheet format fits on US Letter and its labels do not overlap', () => {
+  for (const f of L.FORMATS) {
+    assert.ok(f.w > 0 && f.h > 0 && f.show.length, f.id);
+    if (f.roll) continue;
+    assert.ok(f.dx >= f.w - 1e-6 && f.dy >= f.h - 1e-6, `${f.id} overlaps`);
+    assert.ok(f.x0 >= 0 && f.x0 + (f.cols - 1) * f.dx + f.w <= 8.5 + 1e-3, `${f.id} too wide`);
+    assert.ok(f.y0 >= 0 && f.y0 + (f.rows - 1) * f.dy + f.h <= 11 + 1e-3, `${f.id} too tall`);
+  }
+  assert.strictEqual(L.perPage(L.format('5160')), 30);
+  assert.strictEqual(L.format('sheet').id, '5160');          // settings saved before 2.64
+  assert.strictEqual(L.format('roll').id, 'roll-30334');
+  assert.strictEqual(L.format('nope').id, '5160');
+});
+
+test('colors sort neutrals first, then the rainbow, then browns', () => {
+  const names = (list) => L.groupByType(list)[0].items.map(x => x.name);
+  const list = [
+    it('1', 'PLA', '#2b4fa0', 'Blue'), it('2', 'PLA', '#5d3f30', 'Earth Brown'), it('3', 'PLA', '#d8343a', 'Red'),
+    it('4', 'PLA', '#222222', 'Charcoal'), it('5', 'PLA', '#f4f3ee', 'Cotton White'), it('6', 'PLA', '#2e9e44', 'Green'),
+    it('7', 'PLA', '#f28a24', 'Orange'), it('8', 'PLA', '#ffe14a', 'Yellow'), it('9', 'PLA', '#d63384', 'Magenta'),
+    it('10', 'PLA', '#9b6fd0', 'Purple'), it('11', 'PLA', '#20c4e8', 'Cyan'), it('12', 'PLA', '#efe8d8', 'Natural'),
+    it('13', 'PLA', '#8a8a8a', 'Grey'), it('14', 'PLA', ['#8b0000', '#111111'], 'Dual'), it('15', 'PLA', '#a87545', 'Wood'),
+    it('16', 'PLA', '#c8102e', 'Lava Red'), it('17', 'PLA', '#f2c6a2', 'Maple'), it('18', 'PLA', '#e8b99a', 'Skin'),
+  ];
+  assert.deepStrictEqual(names(list), ['Cotton White', 'Natural', 'Grey', 'Charcoal', 'Lava Red', 'Red', 'Dual', 'Orange',
+    'Yellow', 'Green', 'Cyan', 'Blue', 'Purple', 'Magenta', 'Maple', 'Skin', 'Wood', 'Earth Brown']);
+});
+
+test('same color spools stay together in spool order', () => {
+  const g = L.groupByType([it('027', 'PLA', '#f4f3ee', 'W'), it('003', 'PLA', '#ff0000', 'R'), it('025', 'PLA', '#f4f3ee', 'W')]);
+  assert.deepStrictEqual(g[0].items.map(x => x.id), ['025', '027', '003']);
+});
+
+test('each type gets its own sheets, in type order; start-at skips labels on the first sheet only', () => {
+  const items = [];
+  for (let i = 0; i < 32; i++) items.push(it(`p${String(i).padStart(2, '0')}`, 'PLA', '#ff0000', 'R'));
+  items.push(it('t1', 'TPU', '#000000', 'K'), it('g1', 'PETG', '#00ff00', 'G'));
+  const groups = L.groupByType(items);
+  assert.deepStrictEqual(groups.map(g => g.type), ['PLA', 'PETG', 'TPU']);
+  const fmt = L.format('5160');
+  const pages = L.paginate(fmt, groups, 5);
+  assert.deepStrictEqual(pages.map(p => [p.type, p.sheet, p.sheets]), [['PLA', 1, 2], ['PLA', 2, 2], ['PETG', 1, 1], ['TPU', 1, 1]]);
+  assert.deepStrictEqual(pages[0].cells.slice(0, 5).map(Boolean), [false, false, false, false, true]);
+  assert.strictEqual(pages[1].cells.length, 32 + 4 - 30);
+  assert.strictEqual(pages[2].cells[0].id, 'g1');                // later types start at the first label
+  const roll = L.paginate(L.format('roll-30334'), groups, 9);
+  assert.strictEqual(roll.length, 34);                            // one label per page, start-at ignored
+});
+
+test('label HTML escapes text, puts labels on the grid and the type in the margin', () => {
+  const fmt = L.format('5160');
+  const x = { ...it('007', 'PLA', '#ff0000', 'Red <b>'), brand: 'A & B', finish: 'Matte', weight: '1 kg', noz: '190–230', bed: '55–65', bg: 'background:#ff0000', qr: 'data:image/gif;base64,AA' };
+  const html = L.pageHtml(fmt, { type: 'PLA', sheet: 1, sheets: 2, cells: [null, x] }, { nudge: { x: 2.54, y: 0 } });
+  assert.match(html, /Red &lt;b&gt;/);
+  assert.match(html, /A &amp; B/);
+  assert.match(html, /PLA · Matte · 1 kg/);
+  assert.match(html, /190–230 °C · bed 55–65 °C/);
+  assert.match(html, /#007/);
+  assert.match(html, /PLA · sheet 1 of 2/);
+  assert.match(html, /left:3\.0375in;top:0\.5000in/);            // second label, nudged 0.1 in right
+  assert.doesNotMatch(L.labelHtml(L.format('5167'), x), /lb-qr/); // too small for a QR code
+  for (const f of L.FORMATS) assert.match(L.labelHtml(f, x), /Red &lt;b&gt;/);
+});

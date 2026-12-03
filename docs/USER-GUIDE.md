@@ -233,6 +233,18 @@ Click **Filament** (top right). Click **Back to model** to return.
 - **Dashboard**: totals, average cost per roll, what's running low, what's cheaper now than you paid, what's loaded in each printer, and **when you last added spools**: the **Last added from an order** tile (spools added from a screenshot of an order or from imported orders, with the newest order date) and the **Last spool added by hand** tile (+, Add filament, Add a spool, scanning a tag). Click a tile to see which spools were added, by day. If your newest Amazon order is later than the newest order date shown, that order hasn't been added yet.
 - **Settings**: your storage places (shelves, dry boxes, printer slots), empty-spool weights for weighing, labels and backups, and whether spool tags are on.
 
+**Printing spool labels**
+
+Click **Print labels** (on a filament, on spools ticked in **Spools**, or **Settings → Print labels for all in-stock spools**). The **Print labels** window shows the sheets before you print:
+
+- **Labels**: pick your label sheet: Avery 5160, 5161, 5162, 5163, 5164 and 5167, the 1½" and 2" square sheets (22805, 22806), the 2" and 2½" round sheets (22807, 5294), or a label printer roll (DYMO 30334, 30336, 30252 sizes). Bigger labels show more (nozzle, bed and drying temperatures); the smallest show just the color, type and spool number. Text that's too long shrinks to fit, so nothing overlaps.
+- **Types**: each filament type (PLA, PETG, PCTG, TPU, ABS…) prints on its own sheets, with the type and sheet number in the top margin. Untick types you don't need.
+- **Colors in rainbow order**: white, natural, grey and black first, then red, orange, yellow, green, blue, purple and pink, then wood, tan and brown. There's one label per spool, so spools of the same color sit together.
+- **Start at label**: to use up a partly used sheet, enter the first free label (count across, then down).
+- **Line up**: if your printer prints a little off, move everything by a millimetre or two. Tick **show label edges** and print on plain paper first to check.
+
+In the print window choose **100% / Actual size**, not "Fit to page". With phone access on (below), labels get a QR code that opens the spool on your phone.
+
 **Adding filament**
 
 - **+ Add filament**: type the brand, color, material and number of spools.
