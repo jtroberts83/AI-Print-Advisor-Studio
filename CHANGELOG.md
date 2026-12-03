@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.67.0
+- **Color mixer** (under the toolheads): the colors you can make from the filaments you have.
+  - **Layer blends**: every pair of your toolheads' filaments in 10 % steps (and 3-filament blends), shown as they'll
+    look printed, as Snapmaker Orca "Full Spectrum" mixes (thin layers of each in turn).
+  - **Find a color**: pick any color and get the closest blends you can make, with how close each is; if nothing is
+    close, it names the spools in your library that would get you there.
+  - **Top coat**: an opaque base under 1–8 thin layers of a see-through filament, worked out from each filament's
+    TD (transmission distance, as HueForge measures it). The app guesses TD from the finish and color; set the real
+    one and it's remembered.
+  - Spools from your library can join in (multicolor ones are left out), and PLA isn't mixed with PETG unless you ask.
+  - **Add to this print** adds a blend to the file as a new mixed filament, can set an object or part to print with
+    it, and loads a library spool on the toolhead you pick. **Undo blend** takes it out again.
+
 ## 2.66.0
 - **Toolhead health** in the Print Monitor: early warnings before a toolhead fails. For every printer and toolhead
   (T0–T3) it shows the printer's own counts of toolchanges, retries (a pick-up or dock tried again) and failed

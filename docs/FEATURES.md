@@ -63,6 +63,7 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 - New **color schemes** in styles like Realistic, Fun, Galaxy, Color Shift, Pastel, Monochrome and Holiday, using **only filament you own**.
 - Optional **extra colors** with a pause to swap spools mid-print.
 - **Apply** paints the colors in and sets the toolheads; **Undo** puts it back.
+- **Color mixer**: every color your toolheads (and spools from your library) can make as Snapmaker Orca "Full Spectrum" layer blends of 2–3 filaments; **Find a color** gives the closest blend to any color you want (and which spool would get closer); **Top coat** previews an opaque base glazed with 1–8 layers of a see-through filament using each filament's TD. **Add to this print** writes the blend into the 3MF as a new mixed filament and can set an object or part to print with it.
 
 
 <img src="images/07-remix-schemes.jpg" alt="AI color schemes using filament you own" width="640">

@@ -2,6 +2,7 @@ import { ModelViewer, FINISH_CODES } from './viewer.js';
 import { GcodePreview } from './gcode-preview.js';
 import { BUILT } from './scenes/built.js';
 import { createGlossary } from './glossary.js';
+import { initMixer } from './mixer-ui.js';
 import { FUZZY_DEFAULTS, FUZZY_KEYS, modeAmp, sampleLayers, sampleTop, beadGeometry, BeadView } from './fuzzy.js';
 
 const api = window.advisor;
@@ -563,6 +564,9 @@ async function rxOpenParts() {
   rxStep(RX.labels ? 2 : 1);
 }
 $('remixBtn').onclick = openRemix;
+// Color mixer (renderer/mixer-ui.js): blends of the filaments you have, the closest blend to a color, top coats
+const Mixer = initMixer({ $, esc, api, state, toast, prepare: () => prepare(), renderMaterials: () => renderMaterials(), matchPreset: (t) => matchPreset(t) });
+$('mixerBtn').onclick = () => Mixer.open();
 $('rxClose').onclick = () => { $('remixDialog').close(); };
 $('remixDialog').addEventListener('close', () => { viewer.showRegionColors(null); pushColors(); });
 $('rxGo').onclick = async () => {

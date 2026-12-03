@@ -10,7 +10,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const path = require('path');
 const fs = require('fs/promises');
 const { load3mf, analyzePlate, settingsSummary, buildPresets, applyChanges, plateMembership, compose, setBuildTransforms } = require('./src/threemf');
-const { expand: expandMix, parseMixes, blendHex } = require('./src/mixed');
+const { expand: expandMix, parseMixes, blendHex, addMix, assignFilament } = require('./src/mixed');
 const { getMachine, setMachine } = require('./src/machine');
 const { analyzeWithClaude, buildRows, buildSystemPrompt, buildUserContent } = require('./src/claude');
 const { buildChatPrompt, saveImages, parseChatAnswer } = require('./src/chatmode');
@@ -347,7 +347,7 @@ async function openPath(p) {
   S.originalBuffer = buf; S.filePath = p; S.rotations = {}; S.lastSlices = {};
   S.originalHash = crypto.createHash('sha1').update(buf).digest('hex');
   S.printName = null; setTimeout(() => setupPrintName().catch(() => {}), 0);
-  S.slotMap = null; S.assembly = false; S.assemblyGuess = false; S.remix = null; S.remixUndo = null; S.heavyUndo = null;
+  S.slotMap = null; S.assembly = false; S.assemblyGuess = false; S.remix = null; S.remixUndo = null; S.heavyUndo = null; S.mixUndo = null;
   S.base = { buffer: buf, settings: S.original.projectSettings || {}, mode: 'original', notes: [], project: S.original };
   return {
     fileName: path.basename(p), filePath: p,
@@ -2566,6 +2566,66 @@ ipcMain.handle('remix-undo', async () => { await S.ready;
   if (!S.remixUndo) return false;
   S.originalBuffer = S.remixUndo.buffer; S.original = S.remixUndo.project; S.originalHash = S.remixUndo.hash; S.remixUndo = null; S.lastSlices = {};
   return true;
+});
+
+// ---------- Color mixer: new colors from the filaments you have (renderer/mixer.js does the color math) ----------
+// The page gets the file's filaments and parts, your library and your measured TDs; adding a mix writes a Snapmaker
+// Orca "Full Spectrum" mixed filament into the model (and, if asked, sets an object or part to print with it).
+ipcMain.handle('mixer-prepare', async () => { await S.ready;
+  const ps = S.original && S.original.projectSettings;
+  const nPhys = ps && Array.isArray(ps.filament_colour) ? ps.filament_colour.length : 0;
+  const inv = await inventory().catch(() => ({ ok: false }));
+  const cfg = await readConfig();
+  const objects = S.original ? S.original.items.map(it => ({ objectId: it.objectId, name: it.name, extruder: it.extruder,
+    parts: (it.parts || []).filter(p => p.subtype === 'normal_part').map(p => ({ id: p.id, name: p.name || `Part ${p.id}`, extruder: p.extruder })) })) : [];
+  return { nPhys, canSave: !!(S.original && ps && nPhys >= 2), mixes: S.original ? S.original.mixes || [] : [], objects,
+    undo: !!(S.mixUndo && S.mixUndo.length), td: cfg.filamentTd && typeof cfg.filamentTd === 'object' ? cfg.filamentTd : {},
+    library: inv.ok ? inv.filaments.map(f => ({ id: f.id, name: `${f.brand} ${f.line} ${f.color}`.replace(/\s+/g, ' ').trim(), brand: f.brand, color: f.color,
+      type: f.type, finish: f.finish, hex: Inv.mainHex(f), spools: f.spools, remainingG: f.remainingG,
+      preset: f.preset && S.lib && S.lib.byType && S.lib.byType.filament.has(f.preset) ? f.preset : null })) : [] };
+});
+ipcMain.handle('mixer-add', async (_e, { parts, assign } = {}) => { await S.ready;
+  if (!S.original || !S.originalBuffer) throw new Error('Open a model first.');
+  const zip = await JSZip.loadAsync(S.originalBuffer);
+  const pf = zip.file('Metadata/project_settings.config');
+  if (!pf) throw new Error('This file has no Snapmaker Orca settings to add a mix to. Save it once from Snapmaker Orca (or let the app set it up) first.');
+  const ps = JSON.parse(await pf.async('string'));
+  const clean = (Array.isArray(parts) ? parts : []).map(p => ({ slot: Math.round(+p.slot), pct: Math.max(0, +p.pct || 0) }));
+  const id = addMix(ps, clean);
+  zip.file('Metadata/project_settings.config', JSON.stringify(ps, null, 4));
+  let assigned = '';
+  if (assign && assign.objectId != null) {
+    const mf = zip.file('Metadata/model_settings.config');
+    if (!mf) throw new Error('This file has no part list to change.');
+    zip.file('Metadata/model_settings.config', assignFilament(await mf.async('string'), String(assign.objectId), assign.partId == null ? null : String(assign.partId), id));
+    const it = S.original.items.find(x => String(x.objectId) === String(assign.objectId));
+    const part = it && assign.partId != null ? (it.parts || []).find(x => String(x.id) === String(assign.partId)) : null;
+    assigned = part ? `${it.name} › ${part.name || 'part'}` : it ? it.name : 'the object';
+  }
+  const out = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  S.mixUndo = (S.mixUndo || []).concat([{ buffer: S.originalBuffer, project: S.original, hash: S.originalHash }]).slice(-10);
+  S.originalBuffer = out;
+  S.original = await load3mf(out);
+  S.originalHash = crypto.createHash('sha1').update(out).digest('hex');
+  S.lastSlices = {};
+  logLine(`color mixer: added mix ${id} (${clean.map(p => `T${p.slot} ${p.pct}%`).join(' + ')})${assigned ? ' and assigned it' : ''}`);
+  return { id, assigned, mixes: S.original.mixes || [] };
+});
+ipcMain.handle('mixer-undo', async () => { await S.ready;
+  const u = S.mixUndo && S.mixUndo.pop();
+  if (!u) return false;
+  S.originalBuffer = u.buffer; S.original = u.project; S.originalHash = u.hash; S.lastSlices = {};
+  return true;
+});
+// a filament's TD (mm), as measured by the user: keyed by library filament id, or by color + type for others
+ipcMain.handle('mixer-td', async (_e, { key, td } = {}) => {
+  if (typeof key !== 'string' || !/^[A-Za-z0-9#:_ .-]{1,80}$/.test(key)) throw new Error('bad filament');
+  const cfg = await readConfig();
+  const all = cfg.filamentTd && typeof cfg.filamentTd === 'object' ? cfg.filamentTd : {};
+  if (td == null) delete all[key];
+  else { const v = Math.round(+td * 10) / 10; if (!(v >= 0.1 && v <= 100)) throw new Error('TD must be between 0.1 and 100 mm.'); all[key] = v; }
+  cfg.filamentTd = all; await writeConfig(cfg);
+  return all;
 });
 
 // ---------- buying the colours a model was designed with ----------

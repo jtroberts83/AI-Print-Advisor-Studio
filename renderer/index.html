@@ -82,7 +82,7 @@
         <div class="fil-cautions hidden" id="matCautions" role="note"></div>
         <p class="slot-warn hidden" id="slotWarn" role="status"></p>
         <button class="link small" id="addSlotBtn">Add a toolhead</button>
-        <button class="btn wide remix-btn" id="remixBtn">Color remix…</button>
+        <div class="remix-row"><button class="btn wide remix-btn" id="remixBtn">Color remix…</button><button class="btn wide remix-btn" id="mixerBtn" title="The colors you can make by blending your filaments (Snapmaker Orca mixes), the closest blend to a color you want, and top coats over a base">Color mixer…</button></div>
         <div class="shop hidden" id="shop" aria-live="polite"></div>
         <p class="hint" id="prepStatus"></p>
       </section>
@@ -721,6 +721,38 @@
     </div>
   </dialog>
 
+  <dialog id="mixerDialog" class="mixer" aria-labelledby="mxTitle">
+    <div class="sd-head"><h2 id="mxTitle">Color mixer</h2>
+      <div class="rx-steps" role="tablist"><button type="button" role="tab" id="mxTabBlend" aria-selected="true">Layer blends</button><button type="button" role="tab" id="mxTabFind" aria-selected="false">Find a color</button><button type="button" role="tab" id="mxTabCoat" aria-selected="false">Top coat</button></div>
+      <div><button class="btn ghost hidden" id="mxUndo" title="Take the last blend you added out of the model again">Undo blend</button> <button class="btn ghost" id="mxClose">Close</button></div></div>
+    <div class="mx-body">
+      <aside class="mx-side">
+        <h3 class="mx-h3">Filaments to mix</h3>
+        <div id="mxSources"></div>
+        <button type="button" class="btn small" id="mxLibToggle" aria-expanded="false">+ Spools from your library</button> <span class="hint" id="mxLibCount"></span>
+        <div class="mx-libbox hidden" id="mxLibBox">
+          <input type="search" id="mxLibSearch" placeholder="Search your spools" aria-label="Search your spools">
+          <div class="mx-liblist" id="mxLibList"></div>
+        </div>
+        <label class="check small"><input type="checkbox" id="mxMixMat"> Mix different materials <small class="muted">(PLA layers don’t stick well to PETG)</small></label>
+      </aside>
+      <section class="mx-main">
+        <div id="mxBlend">
+          <p class="hint">Snapmaker Orca can print thin layers of two or three filaments in turn, which blend into a new color (a “Full Spectrum” mixed filament). These are the colors your filaments make, in 10 % steps. Click one to fine-tune it and add it to this print.</p>
+          <label class="check small"><input type="checkbox" id="mxThree"> Show 3-filament blends too</label>
+          <div id="mxBlendList"></div>
+        </div>
+        <div id="mxFind" class="hidden">
+          <div class="mx-target"><label class="field"><span>The color you want</span><span class="mx-tin"><input type="color" id="mxTarget" aria-label="Pick the color you want"><input type="text" id="mxTargetHex" maxlength="7" aria-label="Color code" spellcheck="false"></span></label></div>
+          <div class="mx-findlist" id="mxFindList"></div>
+          <p class="hint" id="mxFindNote"></p>
+        </div>
+        <div id="mxCoat" class="hidden"><div id="mxCoatBody"></div></div>
+      </section>
+    </div>
+    <div class="mx-pick hidden" id="mxPick" aria-live="polite"></div>
+  </dialog>
+
   <dialog id="remixDialog" class="remix">
     <div class="sd-head"><h2>Color remix</h2>
       <div class="rx-steps" role="tablist"><button type="button" role="tab" id="rxStepSwap" aria-selected="false" title="Keep the model's painting and give each of its colors a filament from your library">Swap colors</button><span class="rx-or">or recolor by parts:</span><button type="button" role="tab" id="rxStep1" aria-selected="true"><b>1</b> Parts</button><button type="button" role="tab" id="rxStep2" aria-selected="false" disabled><b>2</b> Colors</button></div>
@@ -857,6 +889,7 @@
   <div class="toast hidden" id="toast" role="status"></div>
 
   <script src="../node_modules/qrcode-generator/dist/qrcode.js"></script>
+  <script src="mixer.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

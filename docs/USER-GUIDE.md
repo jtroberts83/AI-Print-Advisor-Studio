@@ -223,6 +223,16 @@ Turn a model into new color schemes using **only the filament you own**. There a
 
 Changed your mind? Open Color remix again and click **Undo remix** (it undoes a swap too).
 
+### The Color mixer: colors you can make from the filaments you have
+
+A multi-toolhead printer can make **new colors** by printing thin layers of two or three filaments in turn: Snapmaker Orca calls these "Full Spectrum" mixed filaments. Click **Color mixer…** (under the toolheads) to see what yours can make. It starts with the open model's toolheads; **+ Spools from your library** adds spools you own but haven't loaded (up to 10; multicolor spools such as gradients are left out). Different materials (PLA with PETG) aren't mixed unless you tick **Mix different materials**, because their layers don't stick well to each other.
+
+- **Layer blends**: every pair of your filaments in 10 % steps, as color tiles (tick **Show 3-filament blends too** for three at a time). Each tile shows how the layers will look from a normal distance (the colors mix as light does, which is lighter than the swatch Snapmaker Orca shows; both are given).
+- **Find a color**: pick the color you want (or type its code) and the mixer lists the closest blends you can make, with how close each is (ΔE: under 3 is a match, under 6 very close). When nothing you have gets close, it names spools in your library that would, with an **Add** button.
+- **Top coat**: an opaque base covered with 1–8 thin layers of a see-through filament, layer by layer, for the layer height you pick. How quickly the top coat hides the base depends on each filament's **TD** (transmission distance, as HueForge measures it). The app guesses TD from the finish and color (Translucent ≈ 15 mm, Semi-Translucent ≈ 6 mm, Matte under 1 mm); if you've measured it (a test swatch or a TD meter), set the real value. It's remembered for each filament. To print a top coat, add a height range modifier for the top layers in Snapmaker Orca.
+
+Click a blend to fine-tune the shares with the sliders, then **Add to this print**: the mixer adds it to the file as a new mixed filament (the next filament number after the file's own, shown in the toolhead list as M1, M2…). **Print with it** can set a whole object or one of its parts to that filament at the same time; otherwise paint or assign it in Snapmaker Orca. If the blend uses a spool from your library, pick the toolhead to load it on (the app suggests one the model doesn't use). **Undo blend** takes the last one out again. Save with **Save as 3MF** as usual.
+
 ---
 
 ## 11. Your filament library

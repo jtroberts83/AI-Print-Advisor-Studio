@@ -68,4 +68,65 @@ function blendHex(parts, colorOf) {
   return '#' + rgb.map(c => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 
-module.exports = { parseMixes, expand, blendHex };
+// Add a mixed filament to the project settings (a new live row), in the form Snapmaker Orca writes:
+//   2 filaments: A,B,1,1,B%,0,g,w,m2,z0,xa0,xb0,d0,o0,u<id>,cm0
+//   3 or more:   A,B,1,1,B%,0,g<ids>,w<p1/p2/…>,m0,z0,xa0,xb0,d0,o0,u<id>,cm0
+// parts: [{ slot, pct }] with real filament numbers (1..the file's filaments). Returns the new mix's filament number.
+function addMix(ps, parts) {
+  const nPhys = Array.isArray(ps.filament_colour) ? ps.filament_colour.length : Array.isArray(ps.filament_settings_id) ? ps.filament_settings_id.length : 0;
+  if (!nPhys) throw new Error('This file has no filament list to add a mix to.');
+  const ps2 = (parts || []).filter(p => p && p.pct > 0);
+  if (ps2.length < 2 || ps2.length > 4) throw new Error('A mix needs 2 to 4 filaments.');
+  if (new Set(ps2.map(p => p.slot)).size !== ps2.length) throw new Error('Each filament can be in a mix once.');
+  for (const p of ps2) if (!Number.isInteger(p.slot) || p.slot < 1 || p.slot > nPhys) throw new Error(`Filament ${p.slot} isn't one of this file's ${nPhys} filaments.`);
+  if (ps2.some(p => p.slot > 9)) throw new Error('Snapmaker Orca mixes use filaments 1 to 9.');
+  const total = ps2.reduce((a, p) => a + p.pct, 0);
+  const w = ps2.map(p => Math.max(1, Math.round((100 * p.pct) / total)));
+  w[w.length - 1] += 100 - w.reduce((a, b) => a + b, 0);   // whole percentages that add up to 100
+  const rows = String(ps.mixed_filament_definitions || '').split(';').filter(r => r.trim());
+  const ids = rows.map(r => +((/(?:^|,)u(\d+)(?:,|$)/.exec(r) || [])[1] || 0));
+  const uid = Math.max(0, ...ids) + 1;
+  const [a, b] = ps2;
+  const bPct = Math.round((100 * b.pct) / (a.pct + b.pct));
+  const row = ps2.length === 2
+    ? `${a.slot},${b.slot},1,1,${w[1]},0,g,w,m2,z0,xa0,xb0,d0,o0,u${uid},cm0`
+    : `${a.slot},${b.slot},1,1,${bPct},0,g${ps2.map(p => p.slot).join('')},w${w.join('/')},m0,z0,xa0,xb0,d0,o0,u${uid},cm0`;
+  rows.push(row);
+  ps.mixed_filament_definitions = rows.join(';');
+  const live = parseMixes(ps);
+  return live[live.length - 1].id;
+}
+// Print an object (all of it) or one of its parts with filament number n, in Metadata/model_settings.config.
+// Painted areas on the mesh keep their own colors.
+function assignFilament(xml, objectId, partId, n) {
+  let found = false;
+  const tag = `<metadata key="extruder" value="${n}"/>`;
+  const out = String(xml).replace(/<object id="([^"]*)"([^>]*)>([\s\S]*?)<\/object>/g, (m, id, rest, body) => {
+    if (String(id) !== String(objectId)) return m;
+    found = true;
+    const setIn = (block) => (/<metadata key="extruder" value="[^"]*"\s*\/>/.test(block)
+      ? block.replace(/<metadata key="extruder" value="[^"]*"\s*\/>/, tag)
+      : block.replace(/(<metadata key="name" value="[^"]*"\s*\/>)/, `$1\n    ${tag}`));
+    if (partId == null) {
+      // the object, and every part that has its own filament, so the whole object changes
+      const parts = [];
+      const own = body.replace(/<part\b[\s\S]*?<\/part>/g, (p) => { parts.push(p); return `\u0000${parts.length - 1}\u0000`; });
+      let ownSet = /<metadata key="extruder"/.test(own) ? own.replace(/<metadata key="extruder" value="[^"]*"\s*\/>/, tag) : /<metadata key="name"/.test(own) ? own.replace(/(<metadata key="name" value="[^"]*"\s*\/>)/, `$1\n    ${tag}`) : `\n    ${tag}${own}`;
+      const normal = (p) => { const open = p.slice(0, p.indexOf('>')); return !/subtype="/.test(open) || /subtype="normal_part"/.test(open); };   // not modifiers or blockers
+      ownSet = ownSet.replace(/\u0000(\d+)\u0000/g, (_x, i) => (normal(parts[+i]) ? setIn(parts[+i]) : parts[+i]));
+      return `<object id="${id}"${rest}>${ownSet}</object>`;
+    }
+    let partFound = false;
+    const b2 = body.replace(/<part id="([^"]*)"([^>]*)>([\s\S]*?)<\/part>/g, (pm, pid, prest, pbody) => {
+      if (String(pid) !== String(partId)) return pm;
+      partFound = true;
+      return `<part id="${pid}"${prest}>${/<metadata key="extruder"/.test(pbody) ? pbody.replace(/<metadata key="extruder" value="[^"]*"\s*\/>/, tag) : pbody.replace(/(<metadata key="name" value="[^"]*"\s*\/>)/, `$1\n      ${tag}`)}</part>`;
+    });
+    if (!partFound) throw new Error('That part is no longer in the model.');
+    return `<object id="${id}"${rest}>${b2}</object>`;
+  });
+  if (!found) throw new Error('That object is no longer in the model.');
+  return out;
+}
+
+module.exports = { parseMixes, expand, blendHex, addMix, assignFilament };
