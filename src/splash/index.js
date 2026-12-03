@@ -15,7 +15,10 @@ function start({ version, at, appPath, isPackaged }) {
   if (!isPackaged && appPath) args.push(appPath);   // "electron ." while developing
   args.push('--aipa-splash', `--aipa-version=${String(version || '').replace(/[^0-9A-Za-z.\-]/g, '')}`);
   if (at && [at.x, at.y, at.width, at.height].every(Number.isFinite)) args.push(`--aipa-at=${[at.x, at.y, at.width, at.height].map(Math.round).join(',')}`);
-  const file = path.join(os.tmpdir(), `aipa-splash-${process.pid}.json`);
+  // a private folder (only this user can open it) for the messages to the splash
+  let dir;
+  try { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aipa-splash-')); } catch { return null; }
+  const file = path.join(dir, 'status.json');
   let seq = 0, closed = false;
   const write = (m) => {   // whole-file replace, so the splash never reads half a message
     try { fs.writeFileSync(file + '.tmp', JSON.stringify({ ...m, seq: ++seq })); fs.renameSync(file + '.tmp', file); } catch {}
@@ -23,10 +26,10 @@ function start({ version, at, appPath, isPackaged }) {
   write({ label: 'Starting…', pct: 4 });
   args.push(`--aipa-status=${file}`, `--aipa-parent=${process.pid}`);
   let child;
-  try { child = spawn(process.execPath, args, { stdio: 'ignore', windowsHide: false }); } catch { return null; }
+  try { child = spawn(process.execPath, args, { stdio: 'ignore', windowsHide: false }); } catch { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} return null; }
   const t0 = Date.now();
   child.on('error', () => { closed = true; });
-  child.on('exit', () => { closed = true; setTimeout(() => { for (const f of [file, file + '.shown', file + '.tmp']) { try { fs.rmSync(f, { force: true }); } catch {} } }, 100); });
+  child.on('exit', () => { closed = true; setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }, 100); });
   const send = (m) => { if (!closed) write(m); };
   return {
     status(label, pct) { send({ label: String(label || ''), pct: Number.isFinite(pct) ? pct : undefined }); },

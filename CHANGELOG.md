@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.65.1
+- The splash screen's small status file now lives in a private folder of its own in the temp folder (flagged by
+  GitHub's code scanning).
+
 ## 2.65.0
 - **A splash screen while the app starts.** It shows the app's name, version and credits, a small animation of a vase
   printing layer by layer, and what the app is doing ("Loading Snapmaker U1 profiles…"). It runs on its own, so it
