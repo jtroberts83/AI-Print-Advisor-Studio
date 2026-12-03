@@ -60,9 +60,10 @@ test('label HTML escapes text, puts labels on the grid and the type in the margi
   const html = L.pageHtml(fmt, { type: 'PLA', sheet: 1, sheets: 2, cells: [null, x] }, { nudge: { x: 2.54, y: 0 } });
   assert.match(html, /Red &lt;b&gt;/);
   assert.match(html, /A &amp; B/);
-  assert.match(html.replace(/<[^>]+>/g, ''), /#007 · PLA · Matte · 1 kg/);
-  assert.match(html.replace(/<[^>]+>/g, ''), /190–230 °C · bed 55–65 °C/);
-    assert.match(html, /PLA · sheet 1 of 2/);
+  const sep = '</span><span class="sep"> · </span><span class="nb">';
+  assert.ok(html.includes(`#007</b>${sep}PLA${sep}Matte${sep}1 kg</span>`));
+  assert.ok(html.includes(`190–230 °C${sep}bed 55–65 °C</span>`));
+  assert.match(html, /PLA · sheet 1 of 2/);
   assert.match(html, /left:3\.0375in;top:0\.5000in/);            // second label, nudged 0.1 in right
   assert.doesNotMatch(L.labelHtml(L.format('5167'), x), /lb-qr/); // too small for a QR code
   assert.match(L.labelHtml(fmt, x), /lb-block" style="background:#ff0000;color:#000/);   // name on the swatch, readable ink
