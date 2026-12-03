@@ -82,7 +82,7 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 - **When you last added spools**: dashboard tiles for the last spools added from an order and by hand, with the list behind each.
 - **Color gaps**: finds the medium and large holes in your on-hand colors (per material, filtered by finish), ranks the colors that would fill the most, and (Claude web search, Amazon first) finds products for the top 10 with checked links, prices and product photos.
 - **Dashboard**: totals, value, average per roll, what's running low, what's cheaper now, what's loaded in each printer.
-- **Spool labels** with a preview: 10 Avery sheet formats (rectangles, squares, rounds), PLS171 / Spartan R009, any custom sheet, or label-printer rolls, each filament type on its own sheets in rainbow color order, start on a partly used sheet, line-up nudge, **CSV export**, **backups** (daily automatic copies too).
+- **Spool labels** with a preview: 10 Avery sheet formats (rectangles, squares, rounds), PLS171 / Spartan R009 and S003, any custom sheet, or label-printer rolls, each filament type on its own sheets in rainbow color order, start on a partly used sheet, line-up nudge, **CSV export**, **backups** (daily automatic copies too).
 - **What to buy**: when a model needs colors you don't own, the closest ones you have and shop links.
 
 

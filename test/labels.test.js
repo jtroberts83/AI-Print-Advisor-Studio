@@ -78,6 +78,8 @@ test('PLS171 and Spartan R009 (2 5/8 x 2 in, 15 per sheet) match their templates
   }
   assert.strictEqual(L.format('pls171').x0, 0.1875);
   assert.strictEqual(L.format('r009').y0, 0.4956);
+  const s3 = L.format('s003');   // Spartan S003: 2.5 in squares, 3 x 4 (template S003_SI-LABEL-LS-02F02F)
+  assert.deepStrictEqual([s3.w, s3.h, s3.cols, s3.rows, s3.x0, s3.y0, s3.dx, s3.dy], [2.5, 2.5, 3, 4, 0.375, 0.25, 2.625, 2.6667]);
 });
 
 test('a custom sheet takes the measurements, keeps them sane and picks a layout for the size', () => {

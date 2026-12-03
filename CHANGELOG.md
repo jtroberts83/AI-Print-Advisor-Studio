@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.64.3
+- **Spartan Industrial S003** (2½ × 2½ in squares, 12 per sheet) added to Print labels, measured from Spartan's
+  template.
+
 ## 2.64.2
 - **Labels use their space.** On every label size the three things you look for are now the biggest: a large color
   block (the swatch) with the **color name printed in it** (black or white text, whichever reads better), and the
