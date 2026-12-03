@@ -2194,14 +2194,14 @@ ipcMain.handle('phone-remove', (_e, id) => { if (typeof id === 'string') Phone.r
 // API keys in Settings → Printers. Keeps watching from the tray when the window is closed (Settings).
 const { MonitorHub } = require('./src/monitor/hub');
 const { Notifier } = require('./src/monitor/notify');
-const MONITOR_EVENTS = ['start', 'paused', 'error', 'cancelled', 'snapshot', 'complete', 'ready'];
+const MONITOR_EVENTS = ['start', 'paused', 'error', 'cancelled', 'snapshot', 'complete', 'ready', 'toolhead'];
 const MONITOR_DEFAULTS = {
   enabled: true, kpiBar: true, units: 'F', snapshot_progress: 99, safe_bed_c: 40, preview_minutes: 5, keepInTray: true, startWithWindows: false,
   notifications: {
-    desktop: { enabled: true, events: { start: true, paused: true, error: true, cancelled: true, snapshot: false, complete: true, ready: true } },
-    ntfy: { enabled: false, server: 'https://ntfy.sh', topic: '', token: null, events: { start: false, paused: true, error: true, cancelled: true, snapshot: false, complete: true, ready: true } },
+    desktop: { enabled: true, events: { start: true, paused: true, error: true, cancelled: true, snapshot: false, complete: true, ready: true, toolhead: true } },
+    ntfy: { enabled: false, server: 'https://ntfy.sh', topic: '', token: null, events: { start: false, paused: true, error: true, cancelled: true, snapshot: false, complete: true, ready: true, toolhead: true } },
     email: { enabled: false, host: '', port: 587, security: 'starttls', user: '', pass: null, from: '', to: '', milestones: [1, 25, 50, 75],
-      events: { start: false, paused: false, error: true, cancelled: false, snapshot: false, complete: false, ready: true } },
+      events: { start: false, paused: false, error: true, cancelled: false, snapshot: false, complete: false, ready: true, toolhead: true } },
   },
 };
 let monitorCfg = monitorConfigFrom({});

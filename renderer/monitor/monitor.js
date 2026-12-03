@@ -54,7 +54,7 @@
       store.printers[msg.printer.id] = msg.printer;
       if (!known) { refreshState(); return; }
       emit();
-    } else if (msg.type === 'notify') onNotify(msg.item);
+    } else if (msg.type === 'notify') { onNotify(msg.item); if (msg.item && msg.item.event === 'toolhead') loadHealthBadge(); }
     else if (msg.type === 'state') refreshState();
   }
   if (advisor && advisor.onMonitor) advisor.onMonitor(onLive);
@@ -107,6 +107,7 @@
     let html = link('#/', 'grid', 'All printers');
     for (const id of store.order) html += link(`#/p/${id}`, 'printer', store.printers[id].name);
     html += link('#/timelapse', 'film', 'Timelapses') + link('#/gallery', 'image', 'Final photos');
+    html += link('#/health', 'wrench', 'Toolhead health').replace('</span></a>', `</span>${store.healthBadge ? `<i class="hl-dot ${store.healthBadge}" title="A toolhead needs attention"></i>` : ''}</a>`);
     if (advisor && advisor.openSettingsTab) html += `<a href="#" data-settings>${icon('cog', 18)}<span>Settings</span></a>`;
     if (PHONE) html += `<a href="/app/index.html">${icon('layers', 18)}<span>Filament</span></a>`;
     setHTML($('#nav'), html);
@@ -144,6 +145,7 @@
     if (parts[0] === 'p' && store.printers[parts[1]]) current = printerView(el, parts[1]);
     else if (parts[0] === 'timelapse') current = timelapseView(el, parts[1]);
     else if (parts[0] === 'gallery') current = galleryView(el);
+    else if (parts[0] === 'health') current = healthView(el, parts[1]);
     else current = overviewView(el);
     renderNav();
     if (current && current.update) current.update();
@@ -542,6 +544,120 @@
     api('/gallery').then((x) => { items = x; draw(); }).catch((e) => (list.innerHTML = `<div class="empty bad">${esc(e.message)}</div>`));
     return {};
   }
+
+  // ---------------------------------------------------------------- toolhead health
+  // T0–T3 of every printer from their own toolchange counters (src/monitor/health.js): swaps, retries, failed
+  // toolchanges, fan faults, a level (OK / Watch / Alert) with the reasons, and a dated timeline.
+  const LVL = { ok: 'OK', watch: 'Watch', alert: 'Alert' };
+  const nf = (n) => Math.round(n || 0).toLocaleString();
+  const pctTxt = (p) => (p >= 10 ? Math.round(p) : p >= 1 ? p.toFixed(1) : p.toFixed(2)) + '%';
+  const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const KIND = { retry: ['RETRY', 'amber'], error: ['FAILED', 'red'], fault: ['ERROR', 'red'], fan: ['FAN', 'violet'], maintained: ['CLEANED', 'green'], reset: ['RESET', 'dim'] };
+  async function loadHealthBadge() {
+    try {
+      const r = await api('/health');
+      const lv = r.printers.flatMap((p) => p.tools.map((t) => t.level));
+      const b = lv.includes('alert') ? 'alert' : lv.includes('watch') ? 'watch' : '';
+      if (b !== store.healthBadge) { store.healthBadge = b; renderNav(); }
+      return r;
+    } catch { return null; }
+  }
+  // daily retries over the last 30 days, as small bars (toolchanges as the faint bar behind)
+  function sparkHTML(days) {
+    const n = 30, map = new Map(days.map((d) => [d.d, d])), out = [];
+    const today = new Date();
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      out.push(map.get(k) || { d: k, s: 0, r: 0, e: 0 });
+    }
+    const maxS = Math.max(1, ...out.map((x) => x.s)), maxR = Math.max(1, ...out.map((x) => x.r + x.e));
+    const w = 3, gap = 1.6;
+    const bars = out.map((x, i) => {
+      const xS = i * (w + gap), hS = 22 * (x.s / maxS), hR = x.r + x.e ? Math.max(3, 22 * ((x.r + x.e) / maxR)) : 0;
+      return `<rect x="${xS}" y="${24 - hS}" width="${w}" height="${hS}" rx="1" class="s"><title>${x.d}: ${x.s} toolchanges, ${x.r} retries${x.e ? `, ${x.e} failed` : ''}</title></rect>`
+        + (hR ? `<rect x="${xS}" y="${24 - hR}" width="${w}" height="${hR}" rx="1" class="${x.e ? 'e' : 'r'}"/>` : '');
+    }).join('');
+    return `<svg class="hl-spark" viewBox="0 0 ${n * (w + gap)} 24" preserveAspectRatio="none" aria-label="Toolchanges and retries per day, last 30 days">${bars}</svg>`;
+  }
+  function tileHTML(p, t, open) {
+    const r = t.since, lt = t.lifetime || { swaps: 0, retries: 0, errors: 0 };
+    const rateCls = r.ratePct >= 3 ? 'bad' : r.ratePct >= 1 ? 'warn' : '';
+    const n = t.events.filter((e) => e.kind !== 'maintained').length;
+    return `<button type="button" class="hl-tile ${t.level} ${open ? 'open' : ''}" data-open="${esc(p.id)}:${t.tool}" aria-expanded="${open}">
+      <div class="hl-top"><b class="hl-t">T${t.tool}</b><span class="hl-sub">toolhead ${t.tool + 1}</span><span class="hl-lv ${t.level}">${LVL[t.level]}</span></div>
+      <div class="hl-big">${nf(lt.swaps)} <span>toolchanges</span></div>
+      <div class="hl-row">Retries <b class="${rateCls}">${nf(r.retries)}</b> <span class="muted">(${pctTxt(r.ratePct)})</span>${t.cleaned ? ' <span class="muted">since cleaned</span>' : ''}</div>
+      <div class="hl-row">Failed <b class="${r.errors ? 'bad' : ''}">${nf(r.errors)}</b> · Fan faults <b class="${t.fanWeek ? 'warn' : ''}">${t.fanWeek}</b> <span class="muted">this week</span></div>
+      ${sparkHTML(t.days)}
+      <div class="hl-foot muted">${n ? `${n} event${n === 1 ? '' : 's'} recorded` : 'No events yet'} <span class="hl-more">${open ? 'Hide' : 'Details'}</span></div>
+    </button>`;
+  }
+  function detailHTML(p, t) {
+    const lt = t.lifetime || {}, r = t.since;
+    const evs = t.events;
+    const span = evs.length ? [evs[evs.length - 1].t, evs[0].t] : null;
+    const dots = span && span[1] > span[0] ? evs.map((e) => `<i class="hl-ev ${(KIND[e.kind] || [])[1] || ''}" style="left:${(100 * (e.t - span[0]) / (span[1] - span[0])).toFixed(2)}%" title="${esc(when(e.t))}: ${esc(e.note)}"></i>`).join('') : '';
+    const advice = {
+      retry: 'A retry means the toolhead had to try a pick-up or dock again. Usual causes: plastic strings or dust on the dock, its pins or magnets; a loose or worn toolhead; filament oozing from the nozzle. Clean the dock and the toolhead’s contacts, check it sits firmly, and run the printer’s calibration if it keeps happening.',
+      fan: 'A fan that runs far slower than it should is usually blocked by a string of plastic or dust, or is wearing out. A weak hotend fan leads to heat creep and clogs, so clean or replace it before it stops.',
+      error: 'Failed toolchanges stop or pause the print. Look at the dock and toolhead for damage or debris, and check the printer’s screen for its error message.',
+    };
+    const kinds = new Set(t.reasons.map((x) => (/fan/i.test(x.text) ? 'fan' : /failed|error/i.test(x.text) ? 'error' : 'retry')));
+    return `<div class="hl-detail">
+      <div class="hl-dh"><span class="hl-lv ${t.level}">${LVL[t.level]}</span><b>${esc(p.name)} · T${t.tool}</b><span class="grow"></span>
+        <button type="button" class="btn" data-clean="${esc(p.id)}:${t.tool}" title="After you clean or service this toolhead: its warnings count again from now">${icon('check', 16)} I cleaned it</button></div>
+      ${t.reasons.length ? `<ul class="hl-reasons">${t.reasons.map((x) => `<li class="${x.level}">${esc(x.text)}</li>`).join('')}</ul>
+        <div class="hl-advice">${[...kinds].map((k) => `<p>${esc(advice[k])}</p>`).join('')}</div>` : '<p class="muted">Nothing unusual: retries, failed toolchanges and fans all look normal.</p>'}
+      <table class="hl-table"><thead><tr><th></th><th>Toolchanges</th><th>Retries</th><th>Rate</th><th>Failed</th></tr></thead><tbody>
+        <tr><td>Its whole life</td><td>${nf(lt.swaps)}</td><td>${nf(lt.retries)}</td><td>${pctTxt(lt.swaps ? 100 * lt.retries / lt.swaps : 0)}</td><td>${nf(lt.errors)}</td></tr>
+        ${t.cleaned ? `<tr><td>Since cleaned (${esc(when(t.cleaned.at))})</td><td>${nf(r.swaps)}</td><td>${nf(r.retries)}</td><td>${pctTxt(r.ratePct)}</td><td>${nf(r.errors)}</td></tr>` : ''}
+        <tr><td>Last 30 days</td><td>${nf(t.month.s)}</td><td>${nf(t.month.r)}</td><td>${pctTxt(t.month.s ? 100 * t.month.r / t.month.s : 0)}</td><td>${nf(t.month.e)}</td></tr>
+        <tr><td>Last 7 days</td><td>${nf(t.week.s)}</td><td>${nf(t.week.r)}</td><td>${pctTxt(t.week.rate)}</td><td>${nf(t.week.e)}</td></tr>
+      </tbody></table>
+      <div class="muted small">The app has recorded this toolhead since ${t.tracking ? esc(when(t.tracking)) : 'now'}; “its whole life” is the printer’s own count.</div>
+      ${evs.length ? `<div class="hl-line"><div class="hl-track">${dots}</div>${span ? `<div class="hl-ends muted small"><span>${esc(when(span[0]))}</span><span>${evs.length} event${evs.length === 1 ? '' : 's'}</span><span>${esc(when(span[1]))}</span></div>` : ''}</div>
+        <div class="hl-events">${evs.slice(0, 60).map((e) => { const k = KIND[e.kind] || [String(e.kind).toUpperCase(), '']; return `<div class="hl-evrow"><span class="hl-tag ${k[1]}">${k[0]}</span><b>${esc(when(e.t))}</b>${e.job ? ` <span class="muted">during ${esc(e.job)}</span>` : ''}<div>${esc(e.note)}</div></div>`; }).join('')}</div>`
+        : '<p class="muted small">No events recorded yet. New retries, failed toolchanges and fan faults appear here with the time and the print.</p>'}
+    </div>`;
+  }
+  function healthView(el) {
+    el.innerHTML = `<h1 class="h2">${icon('wrench')} Toolhead health</h1>
+      <p class="muted hl-intro">Every toolchange your printers make, per toolhead (T0–T3), from the printers’ own counters: pick-ups or docks that had to be retried, failed toolchanges, and fans that stopped keeping up. A toolhead that starts retrying more than usual is often the first sign of a dirty dock, a worn part or a failing fan, so you can fix it before a print fails.</p>
+      <div data-body><div class="empty">Loading…</div></div>`;
+    const body = el.querySelector('[data-body]');
+    let data = null, open = LS.get('aipa.health.open', '');
+    function draw() {
+      if (!data) return;
+      if (!data.printers.length) { setHTML(body, '<div class="empty">No toolhead counters yet. They appear once a printer is connected (Snapmaker U1, and other Klipper printers that count toolchanges).</div>'); return; }
+      setHTML(body, data.printers.map((p) => {
+        const total = p.tools.reduce((a, t) => a + ((t.lifetime && t.lifetime.swaps) || 0), 0);
+        const o = p.tools.find((t) => `${p.id}:${t.tool}` === open);
+        return `<section class="card hl-card"><div class="hl-ph"><span>${icon('printer', 18)}</span><b>${esc(p.name)}</b><span class="grow"></span><span class="muted small">${nf(total)} toolchanges</span></div>
+          <div class="hl-grid">${p.tools.map((t) => tileHTML(p, t, o === t)).join('')}</div>
+          ${o ? detailHTML(p, o) : ''}
+          ${p.faults.length ? `<div class="hl-faults muted small">Printer errors not tied to a toolhead: ${p.faults.slice(0, 5).map((f) => `${esc(when(f.t))}: ${esc(f.note)}`).join(' · ')}</div>` : ''}
+        </section>`;
+      }).join(''));
+    }
+    async function load() { const r = await loadHealthBadge(); if (r) { data = r; draw(); } else if (!data) setHTML(body, '<div class="empty bad">Couldn’t load toolhead health.</div>'); }
+    body.addEventListener('click', async (e) => {
+      const tile = e.target.closest('[data-open]');
+      if (tile) { open = open === tile.dataset.open ? '' : tile.dataset.open; LS.set('aipa.health.open', open); draw(); return; }
+      const c = e.target.closest('[data-clean]');
+      if (c && e.isTrusted) {
+        const [pid, tool] = c.dataset.clean.split(':');
+        const p = data.printers.find((x) => x.id === pid);
+        if (!(await confirmBox(`Mark ${p ? p.name : ''} T${tool} as cleaned?`, 'Do this after you’ve cleaned or serviced this toolhead and its dock. Its warnings then count again from now; its lifetime totals and history stay. Nothing is sent to the printer.', 'I cleaned it'))) return;
+        try { await api('/health/maintained', { method: 'POST', body: JSON.stringify({ printer: pid, tool: +tool }) }); toast(`T${tool} marked as cleaned`, 'Its warnings count again from now.', 'good'); load(); }
+        catch (err) { toast('Couldn’t save that', err.message, 'error'); }
+      }
+    });
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 30000);
+    return { unmount() { clearInterval(timer); } };
+  }
+  loadHealthBadge();
 
   // ---------------------------------------------------------------- start
   if (advisor && advisor.onMonitorFocus) advisor.onMonitorFocus((id) => { location.hash = id ? `#/p/${id}` : '#/'; });

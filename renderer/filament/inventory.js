@@ -30,7 +30,7 @@ const FAMS = [
 ];
 const FAM_INDEX = Object.fromEntries(FAMS.map(([f], i) => [f, i]));
 const SYNONYMS = { Grey:'gray', Clear:'transparent translucent see-through', Pink:'magenta rose', Purple:'violet lavender', Multicolor:'gradient rainbow dual multi', Silver:'metallic chrome', Gold:'metallic', Teal:'cyan aqua turquoise', Beige:'tan cream natural' };
-const FINISHES = ['Standard','Matte','Silk','Translucent','Gradient','Metallic','Galaxy','Carbon Fiber','Wood','Color Change'];
+const FINISHES = ['Standard','Matte','Silk','Semi-Translucent','Translucent','Gradient','Metallic','Galaxy','Carbon Fiber','Wood','Color Change'];
 const FIL_TYPES = ['PLA','PETG','PCTG','TPU','ABS','ASA','PLA-CF','PETG-CF','Nylon','Other'];
 // Spool lifecycle, modeled on FilaMan's statuses plus "On order" for undelivered purchases.
 const STATUSES = [

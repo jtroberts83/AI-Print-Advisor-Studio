@@ -6,7 +6,7 @@ const path = require('path');
 const smtp = require('./smtp');
 
 const TAGS = { start: 'printer', complete: 'checkered_flag', ready: 'white_check_mark', error: 'rotating_light',
-  paused: 'pause_button', cancelled: 'x', snapshot: 'camera', progress: 'hourglass_flowing_sand', test: 'bell' };
+  paused: 'pause_button', cancelled: 'x', snapshot: 'camera', progress: 'hourglass_flowing_sand', test: 'bell', toolhead: 'wrench' };
 const ascii = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 

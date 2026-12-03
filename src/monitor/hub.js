@@ -7,6 +7,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { PrinterWatch } = require('./watch');
 const { PreviewWorker } = require('./preview');
+const { ToolheadHealth } = require('./health');
 
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp4': 'video/mp4', '.json': 'application/json' };
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -24,6 +25,18 @@ class MonitorHub extends EventEmitter {
     this.pending = new Map();   // id -> timer (changes are sent at most once a second per printer)
     this.lastSent = new Map();
     notifier.onItem((item) => this.emit('notify', item));
+    // toolhead health (src/monitor/health.js): the counters every printer reports, kept with dates; an alert when a
+    // toolhead gets worse
+    this.health = new ToolheadHealth({ file: path.join(dataDir, 'health.json'), log,
+      onLevel: (h) => this.healthAlert(h).catch((e) => log(`toolhead health alert: ${e.message}`)) });
+  }
+  async healthAlert({ printer, tool, level, reasons }) {
+    const top = reasons.filter((r) => r.level === level).map((r) => r.text);
+    const what = level === 'alert' ? 'needs attention' : 'is worth watching';
+    const advice = 'Check its dock and toolhead: clean plastic strings and dust off the dock, pins and magnets, and make sure the toolhead sits firmly. Then click “I cleaned it” under Toolhead health in the Print Monitor so the warnings start again.';
+    await this.notifier.send({ event: 'toolhead', printer, priority: level === 'alert' ? 'high' : 'default',
+      title: `${printer}: toolhead T${tool} ${what}`, message: `${top.join(' ')} ${advice}`.trim() });
+    this.emit('state');
   }
   settings() {
     const s = this.getSettings() || {};
@@ -42,7 +55,7 @@ class MonitorHub extends EventEmitter {
       const opts = { printer: p, dataDir: this.dataDir, settings: () => this.settings(), previews: this.previews, log: this.log,
         notify: (event, o) => this.notifier.send({ event, ...o }) };
       const w = this.watchFactory ? this.watchFactory(opts) : new PrinterWatch(opts);
-      w.on('change', () => this.changed(p.id));
+      w.on('change', () => { this.changed(p.id); this.trackHealth(w); });
       this.watches.set(p.id, w);
       w.start();
     }
@@ -50,7 +63,13 @@ class MonitorHub extends EventEmitter {
   }
   // where cancelled or failed prints stopped, as the printers reported it: [{ printer (its name), filename, layer, total, at }]
   stops() { return [...this.watches.values()].flatMap((w) => w.stops().map((r) => ({ ...r, printer: w.cfg.name || w.id }))); }
-  stop() { for (const w of this.watches.values()) w.stop(); this.watches.clear(); this.previews.stop(); }
+  stop() { for (const w of this.watches.values()) w.stop(); this.watches.clear(); this.previews.stop(); this.health.flush(); }
+  trackHealth(w) {
+    if (!w.conn || !w.conn.connected || w.conn.klippyState !== 'ready') return;
+    const ps = w.conn.status.print_stats || {};
+    const job = ['printing', 'paused'].includes(ps.state) ? String(ps.filename || '').replace(/\.gcode$/i, '').split('/').pop() : '';
+    try { this.health.update(w.id, w.cfg.name || w.id, w.conn.status, job); } catch (e) { this.log(`toolhead health: ${e.message}`); }
+  }
   changed(id) {
     if (this.pending.has(id)) return;
     const wait = Math.max(0, 1000 - (Date.now() - (this.lastSent.get(id) || 0)));
@@ -84,6 +103,17 @@ class MonitorHub extends EventEmitter {
     try {
       if (m === 'GET' && parts[0] === 'state') return json(this.state());
       if (parts[0] === 'gallery') return this.gallery(req, parts.slice(1));
+      if (m === 'GET' && parts[0] === 'health') {
+        const r = this.health.report();
+        // only printers still in Settings, in their order, with their current names
+        r.printers = [...this.watches.values()].map((w) => r.printers.find((x) => x.id === w.id)).filter(Boolean).map((x) => ({ ...x, name: this.watches.get(x.id).cfg.name || x.name }));
+        return json(r);
+      }
+      if (m === 'POST' && parts[0] === 'health' && parts[1] === 'maintained') {
+        const b = await req.json().catch(() => ({}));
+        if (!b || typeof b.printer !== 'string' || !this.watches.has(b.printer) || !Number.isInteger(b.tool) || b.tool < 0 || b.tool > 3) return text('Pick a printer and toolhead.', 400);
+        return json({ ok: this.health.markMaintained(b.printer, b.tool) });
+      }
       if (m === 'POST' && parts[0] === 'test-notify') {
         const item = await this.notifier.send({ event: 'test', printer: '', title: 'Test from AI 3D Print Advisor Studio', message: 'Print Monitor alerts work.', force: true });
         return json(item);

@@ -4239,7 +4239,7 @@ document.querySelector('#settingsDialog .stabs').addEventListener('click', (e) =
 if (api.onOpenSettingsTab) api.onOpenSettingsTab((tab) => { if (!$('settingsDialog').open) openSettings(); selectSettingsTab(tab); });
 
 // ---------- Settings: Print Monitor (src/monitor) ----------
-const MON_EVENTS = [['start', 'Print started'], ['paused', 'Paused'], ['error', 'Printer error'], ['cancelled', 'Cancelled'], ['snapshot', 'Final photo taken'], ['complete', 'Finished (bed still hot)'], ['ready', 'Done and cooled: ready to remove']];
+const MON_EVENTS = [['start', 'Print started'], ['paused', 'Paused'], ['error', 'Printer error'], ['cancelled', 'Cancelled'], ['snapshot', 'Final photo taken'], ['complete', 'Finished (bed still hot)'], ['ready', 'Done and cooled: ready to remove'], ['toolhead', 'Toolhead health warning']];
 const MON_MILES = [1, 10, 25, 50, 75, 90];
 let MON = null;
 async function renderMonitorSettings() {

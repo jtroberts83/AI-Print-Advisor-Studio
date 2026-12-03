@@ -11,8 +11,8 @@ const WebSocket = require('ws');
 
 const WANTED = new Set(['print_stats', 'virtual_sdcard', 'display_status', 'heater_bed', 'toolhead', 'gcode_move', 'fan',
   'print_task_config', 'timelapse', 'idle_timeout', 'pause_resume', 'webhooks', 'exclude_object', 'filament_detect',
-  'machine_state_manager']);
-const WANTED_PREFIXES = ['extruder', 'fan_generic ', 'temperature_sensor ', 'led ', 'heater_generic '];
+  'machine_state_manager', 'exception_manager']);
+const WANTED_PREFIXES = ['extruder', 'fan_generic ', 'heater_fan ', 'temperature_sensor ', 'led ', 'heater_generic '];
 
 function baseUrls(url) {
   let s = String(url || '').trim().replace(/\/+$/, '');

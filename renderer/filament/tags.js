@@ -23,7 +23,7 @@
     return types.includes(t) ? t : (types.includes(m) ? m : 'Other');
   }
 
-  const FINISH_WORDS = [[/matte/i, 'Matte'], [/silk/i, 'Silk'], [/translucent|transparent|clear/i, 'Translucent'],
+  const FINISH_WORDS = [[/matte/i, 'Matte'], [/silk/i, 'Silk'], [/semi[- ]?(?:translucent|transparent|clear)/i, 'Semi-Translucent'], [/translucent|transparent|clear/i, 'Translucent'],
     [/metal/i, 'Metallic'], [/galaxy|sparkle|glitter/i, 'Galaxy'], [/wood/i, 'Wood'], [/carbon|\bcf\b/i, 'Carbon Fiber'],
     [/gradient|rainbow|dual|tri/i, 'Gradient'], [/color ?change|chameleon/i, 'Color Change']];
   function finishFrom(words) {

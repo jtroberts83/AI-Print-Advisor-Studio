@@ -92,6 +92,7 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 
 - **Every printer at a glance**: a bar on the main screen with each print's thumbnail, progress, time left and end time.
 - **Print Monitor window**: live cameras, preview pictures drawn from the G-code (whole model and layer by layer), progress and layers, started / elapsed / time left / estimated duration / end time, toolheads with filament colors, bed, enclosure, fans, lifetime totals; pause / resume / cancel (confirmed); timelapse videos; a final photo of every print taken at 99 %.
+- **Toolhead health**: every toolhead's toolchanges, retries, failed toolchanges and fan faults from the printer's own counters, recorded with dates; OK / Watch / Alert per toolhead with the reasons and what to check, a timeline, alerts when one gets worse, and "I cleaned it" to start counting again.
 - **Alerts**: Windows notifications, phone push (ntfy) and email (progress emails with a camera photo; a "ready to remove" email with the final photo once the bed has cooled).
 - Any Klipper / Moonraker printer; Snapmaker U1 extras (built-in camera keep-alive, four toolheads, timelapses). Keeps watching from the tray; can start with Windows. On paired phones too. Replaces U1 Studio and the Home Assistant dashboard scripts.
 

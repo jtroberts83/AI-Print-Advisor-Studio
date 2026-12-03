@@ -192,7 +192,7 @@ function orderItems(card, detail, domain) {
 // ---------- Claude reads the filament order lines (title, quantity, price, picture) into inventory rows ----------
 // The same lists as the Filament screen (renderer/filament/inventory.js FIL_TYPES, FINISHES, FAMS): keep them in step.
 const FIL_TYPES = ['PLA', 'PETG', 'PCTG', 'TPU', 'ABS', 'ASA', 'PLA-CF', 'PETG-CF', 'Nylon', 'Other'];
-const FINISHES = ['Standard', 'Matte', 'Silk', 'Translucent', 'Gradient', 'Metallic', 'Galaxy', 'Carbon Fiber', 'Wood', 'Color Change'];
+const FINISHES = ['Standard', 'Matte', 'Silk', 'Semi-Translucent', 'Translucent', 'Gradient', 'Metallic', 'Galaxy', 'Carbon Fiber', 'Wood', 'Color Change'];
 const FAMILIES = ['Red', 'Orange', 'Yellow', 'Gold', 'Green', 'Teal', 'Blue', 'Purple', 'Pink', 'Brown', 'Beige', 'White', 'Grey', 'Silver', 'Black', 'Clear', 'Multicolor'];
 const CLAUDE_MODEL = 'claude-opus-5-5';
 const CLAUDE_PRICE = { in: 4, out: 20 };   // $ per million tokens, only for the cost shown

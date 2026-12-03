@@ -447,6 +447,17 @@ Add your printers in **Settings → Printers** (the address you'd type to open F
 - **Timelapses** plays and downloads the printer's timelapse videos. **Final photos** keeps a photo of every print, taken at 99 % (before the bed drops) on your PC.
 - **Time left** is the slicer's plan scaled to how fast this print is really going (like Home Assistant's and Mainsail's "Print ETA"), so it stays right when a print runs slower or faster than the slicer guessed. While the printer is heating, the slicer's estimate is shown.
 
+**Toolhead health** (Print Monitor → **Toolhead health**) warns you early when a toolhead (T0–T3) starts to struggle, before it ruins a print:
+
+- Each printer counts, per toolhead, every **toolchange**, every toolchange it had to **retry** (a pick-up or dock that didn't work the first time), and every one that **failed**. The app shows those numbers, records each new retry, failure and fan problem with the time and the print that was running, and keeps a day-by-day chart.
+- It also watches each toolhead's **fans**: a fan set to run that measures almost no RPM (blocked by a string of plastic, dusty or wearing out) is recorded as a fan fault.
+- Each toolhead gets a level: **OK**, **Watch** or **Alert**, with the reasons in plain words. For example: more than 1 % of its toolchanges needed a retry (Watch) or more than 3 % (Alert); retries climbing this week; a failed toolchange in the last 30 days; a fan that stopped keeping up. Most toolheads retry well under 1 % of the time.
+- Click a toolhead for the details: the reasons, what to check, its totals (whole life, last 30 days, last 7 days) and a timeline of every event.
+- After you clean or service a toolhead (dust and plastic strings off the dock, pins and magnets; check it sits firmly), click **I cleaned it**. Its warnings then count again from that moment; its history stays. Nothing is sent to the printer.
+- When a toolhead moves to Watch or Alert you get an alert (Windows, phone and email, like the other Print Monitor alerts: Settings → Print monitor → **Toolhead health warning**). A red or orange dot on **Toolhead health** shows there's something to look at.
+
+Retries and failures that happened while the app wasn't running are still counted (the printer keeps the totals); they're listed as having happened "while the app wasn't watching", without an exact time.
+
 **Alerts** (Settings → Print monitor): tick which events go where:
 
 - **Windows** notifications: print started, paused, error, cancelled, finished, and done and cooled (ready to remove, with the final photo).

@@ -25,6 +25,8 @@ test('types and finishes map onto the library lists', () => {
   assert.equal(T.finishFrom(['Matte']), 'Matte');
   assert.equal(T.finishFrom(['SnapSpeed']), 'Standard');
   assert.equal(T.finishFrom(['Translucent']), 'Translucent');
+  assert.equal(T.finishFrom(['Semi-Translucent']), 'Semi-Translucent');
+  assert.equal(T.finishFrom(['Semi Transparent']), 'Semi-Translucent');
   assert.equal(T.finishFrom(['Silk+']), 'Silk');
 });
 

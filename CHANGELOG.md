@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.66.0
+- **Toolhead health** in the Print Monitor: early warnings before a toolhead fails. For every printer and toolhead
+  (T0–T3) it shows the printer's own counts of toolchanges, retries (a pick-up or dock tried again) and failed
+  toolchanges, and watches the toolhead fans (set speed against measured RPM). Every new retry, failure, fan fault and
+  printer error is recorded with the time and the print, with a 30-day chart and a timeline. Each toolhead is rated
+  **OK**, **Watch** or **Alert** with the reasons in plain words (for example "7.2% of toolchanges needed a retry")
+  and what to check. **I cleaned it** starts the warnings again after you service it. A toolhead that gets worse
+  sends an alert (Windows, phone, email; Settings → Print monitor → Toolhead health warning). Read-only: nothing is
+  sent to the printer.
+- **Semi-Translucent** finish in the filament library (and recognised in product names).
+
 ## 2.65.1
 - The splash screen's small status file now lives in a private folder of its own in the temp folder (flagged by
   GitHub's code scanning).
