@@ -59,7 +59,8 @@ test('label HTML escapes text, puts labels on the grid and the type in the margi
   const x = { ...it('007', 'PLA', '#ff0000', 'Red <b>'), brand: 'A & B', finish: 'Matte', weight: '1 kg', noz: '190–230', bed: '55–65', bg: 'background:#ff0000', qr: 'data:image/gif;base64,AA' };
   const html = L.pageHtml(fmt, { type: 'PLA', sheet: 1, sheets: 2, cells: [null, x] }, { nudge: { x: 2.54, y: 0 } });
   assert.match(html, /Red &lt;b&gt;/);
-  assert.match(html, /A &amp; B/);
+  assert.doesNotMatch(html, /A &amp; B/);                         // no brand line on the small 1 x 2 5/8 labels
+  assert.match(L.labelHtml(L.format('5163'), x), /A &amp; B/);
   const sep = '</span><span class="sep"> · </span><span class="nb">';
   assert.ok(html.includes(`#007</b>${sep}PLA${sep}Matte${sep}1 kg</span>`));
   assert.ok(html.includes(`190–230 °C${sep}bed 55–65 °C</span>`));

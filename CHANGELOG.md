@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.64.5
+- **Bigger color swatch on labels:** the swatch is now larger than the QR code on every label size, so the color is
+  easier to judge (the QR code stays big enough to scan).
+- **Small labels (Avery 5160 and 22805) skip the brand line**, so the name, spool number and temperatures print larger.
+
 ## 2.64.4
 - **Cleaner spool labels.** Nothing is printed on the color swatch any more: it's a plain, good-sized block so you can
   see the real color. The QR code is as big as the swatch (side by side on square labels), and the color name is a

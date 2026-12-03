@@ -6,7 +6,7 @@
   // rows/cols, label w/h, x0/y0 = top-left of the first label, dx/dy = pitch (inches). qr: room for a QR code.
   // show: the facts under the first line (#spool · type · finish · weight). lay: force a layout (see labelHtml).
   const FORMATS = [
-    { id:'5160', name:'Avery 5160 / 8160', size:'1 × 2⅝ in', w:2.625, h:1, cols:3, rows:10, x0:0.15625, y0:0.5, dx:2.78125, dy:1, qr:true, show:['brand','temps'] },
+    { id:'5160', name:'Avery 5160 / 8160', size:'1 × 2⅝ in', w:2.625, h:1, cols:3, rows:10, x0:0.15625, y0:0.5, dx:2.78125, dy:1, qr:true, show:['temps'] },
     { id:'5161', name:'Avery 5161 / 8161', size:'1 × 4 in', w:4, h:1, cols:2, rows:10, x0:0.15625, y0:0.5, dx:4.1875, dy:1, qr:true, show:['brand','temps'] },
     { id:'5162', name:'Avery 5162 / 8162', size:'1⅓ × 4 in', w:4, h:4 / 3, cols:2, rows:7, x0:0.15625, y0:0.8333, dx:4.1875, dy:4 / 3, qr:true, show:['brand','noz','bed'] },
     { id:'5163', name:'Avery 5163 / 8163', size:'2 × 4 in', w:4, h:2, cols:2, rows:5, x0:0.1625, y0:0.5, dx:4.1875, dy:2, qr:true, show:['brand','noz','bed','dry'] },
@@ -15,7 +15,7 @@
     { id:'pls171', name:'Premium Label Supply PLS171', size:'2⅝ × 2 in', w:2.625, h:2, cols:3, rows:5, x0:0.1875, y0:0.5, dx:2.75, dy:2, qr:true, lay:'port', show:['brand','noz','bed'] },
     { id:'r009', name:'Spartan Industrial R009', size:'2⅝ × 2 in', w:2.625, h:2, cols:3, rows:5, x0:0.1937, y0:0.4956, dx:2.75, dy:2, qr:true, lay:'port', show:['brand','noz','bed'] },
     { id:'s003', name:'Spartan Industrial S003 square', size:'2½ × 2½ in', w:2.5, h:2.5, cols:3, rows:4, x0:0.375, y0:0.25, dx:2.625, dy:2.6667, qr:true, show:['brand','noz','bed','dry'] },
-    { id:'22805', name:'Avery 22805 square', size:'1½ × 1½ in', w:1.5, h:1.5, cols:4, rows:6, x0:0.625, y0:0.625, dx:1.9167, dy:1.65, qr:true, show:['brand','temps'] },
+    { id:'22805', name:'Avery 22805 square', size:'1½ × 1½ in', w:1.5, h:1.5, cols:4, rows:6, x0:0.625, y0:0.625, dx:1.9167, dy:1.65, qr:true, show:['temps'] },
     { id:'22806', name:'Avery 22806 square', size:'2 × 2 in', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:true, show:['brand','noz','bed'] },
     { id:'22807', name:'Avery 22807 round', size:'2 in round', kind:'round', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:true, show:['temps'] },
     { id:'5294', name:'Avery 5294 round', size:'2½ in round', kind:'round', w:2.5, h:2.5, cols:3, rows:4, x0:0.21, y0:0.425, dx:2.75, dy:2.515, qr:true, show:['brand','temps'] },
@@ -134,22 +134,22 @@
     const sw = (sw, sh) => `<span class="lb-sw" style="${bg};width:${sw.toFixed(3)}in;height:${sh.toFixed(3)}in"></span>`;
     const text = (skipBrand) => `<div class="lb-t"><b class="lb-name">${escH(it.name)}</b>${factLines(fmt, it, skipBrand)}</div>`;
     if (lay === 'round') {
-      const inner = w * 0.7, q = hasQr ? inner * 0.47 : 0, s = hasQr ? q : inner * 0.6;
+      const inner = w * 0.7, q = hasQr ? inner * 0.41 : 0, s = hasQr ? inner * 0.53 : inner * 0.6, sH = hasQr ? inner * 0.48 : s;
       return `<div class="lb lb-round" style="width:${w}in;height:${h}in"><div class="lb-rin" style="inset:${(w * 0.11).toFixed(3)}in ${(w * 0.15).toFixed(3)}in">
         <div class="lb-t lb-rtop"><b class="lb-name">${escH(it.name)}</b></div>
-        <div class="lb-pair" style="gap:${(w * 0.04).toFixed(3)}in">${sw(s, s)}${qrImg(q)}</div>
+        <div class="lb-pair" style="gap:${(w * 0.04).toFixed(3)}in">${sw(s, sH)}${qrImg(q)}</div>
         <div class="lb-t">${factLines(fmt, it, false)}</div></div></div>`;
     }
     const pad = Math.max(0.05, Math.min(0.11, Math.min(w, h) * 0.055)), gap = pad * 0.9;
     const iw = w - 2 * pad, ih = h - 2 * pad;
     const box = `width:${w}in;height:${h}in;padding:${pad.toFixed(3)}in;gap:${gap.toFixed(3)}in`;
     if (lay === 'land') {
-      const q = hasQr ? Math.min(ih, iw * 0.36) : 0;
-      const s = Math.min(ih, iw * (hasQr ? 0.24 : 0.22));
+      const q = hasQr ? Math.min(ih, iw * 0.33) : 0;
+      const s = iw * (hasQr ? 0.3 : 0.22);   // the swatch is wider than the QR code is tall on short labels
       return `<div class="lb lb-land" style="${box}">${sw(s, ih)}${text(false)}${qrImg(q)}</div>`;
     }
-    // square / tall: the swatch and QR code share the top ~55%, the text gets the rest
-    const top = Math.min(ih * (w > h * 1.1 ? 0.5 : 0.56), hasQr ? (iw - gap) / 2 : ih * 0.5), q = hasQr ? top : 0;
+    // square / tall: the swatch and QR code share the top ~55% (the swatch the bigger of the two), the text gets the rest
+    const top = Math.min(ih * (w > h * 1.1 ? 0.5 : 0.56), hasQr ? (iw - gap) * 0.55 : ih * 0.5), q = hasQr ? Math.min(top, (iw - gap) * 0.42) : 0;
     const swW = hasQr ? iw - gap - q : iw;
     return `<div class="lb lb-port" style="${box}"><div class="lb-pair" style="gap:${gap.toFixed(3)}in;height:${top.toFixed(3)}in">${sw(swW, top)}${qrImg(q)}</div>${text(false)}</div>`;
   }
