@@ -1,6 +1,6 @@
 // The splash screen, from the app's side: start it (a second copy of the app's exe running src/splash/run.js),
 // pass it the startup steps, and close it once the main window is on screen, never sooner than MIN_MS after it
-// appeared, so a quick start doesn't just flash it.
+// appeared on screen, so a quick start doesn't just flash it.
 'use strict';
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -26,12 +26,24 @@ function start({ version, at, appPath, isPackaged }) {
   try { child = spawn(process.execPath, args, { stdio: 'ignore', windowsHide: false }); } catch { return null; }
   const t0 = Date.now();
   child.on('error', () => { closed = true; });
-  child.on('exit', () => { closed = true; setTimeout(() => { try { fs.rmSync(file, { force: true }); } catch {} }, 100); });
+  child.on('exit', () => { closed = true; setTimeout(() => { for (const f of [file, file + '.shown', file + '.tmp']) { try { fs.rmSync(f, { force: true }); } catch {} } }, 100); });
   const send = (m) => { if (!closed) write(m); };
   return {
     status(label, pct) { send({ label: String(label || ''), pct: Number.isFinite(pct) ? pct : undefined }); },
-    // resolves once it's time to show the main window (MIN_MS after the splash started)
-    ready() { return new Promise((r) => setTimeout(r, Math.max(0, MIN_MS - (Date.now() - t0)))); },
+    // resolves once it's time to show the main window: MIN_MS after the splash appeared on screen (or, if it
+    // never appears, soon after starting it, so a broken splash can't hold the app back)
+    ready() {
+      return new Promise((r) => {
+        const tick = () => {
+          let shownAt = 0;
+          try { shownAt = Number(fs.readFileSync(file + '.shown', 'utf8')) || 0; } catch {}
+          if (shownAt) return setTimeout(r, Math.max(0, MIN_MS - (Date.now() - shownAt)));
+          if (closed || Date.now() - t0 > 5000) return r();
+          setTimeout(tick, 100);
+        };
+        tick();
+      });
+    },
     close() { if (closed) return; send({ close: true }); closed = true; },
   };
 }

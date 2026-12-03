@@ -65,7 +65,12 @@ app.whenReady().then(() => {
   win.setMenu(null);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.once('ready-to-show', () => { if (!closing) win.show(); });
+  win.once('ready-to-show', () => {
+    if (closing) return;
+    win.show();
+    // tell the app when the splash is really on screen: its minimum time counts from here
+    if (statusFile) { try { fs.writeFileSync(statusFile + '.shown', String(Date.now())); } catch {} }
+  });
   win.webContents.once('did-finish-load', () => { for (const m of pending) deliver(m); pending = []; });
   win.loadFile(path.join(__dirname, 'splash.html'), { query: { v: arg('aipa-version') } });
   win.on('closed', () => app.exit(0));
