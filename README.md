@@ -164,7 +164,9 @@ The full list is in **[Features](docs/FEATURES.md)**.
 3. Right-click → **Extract All…** to a folder you'll find again, such as **Documents**.
 4. Double-click **`AI 3D Print Advisor Studio.exe`**. Keep the `app` folder next to it.
 
-On first start the app asks about your experience, offers an optional **10-minute guided tour**, and helps you connect the AI and Snapmaker Orca. **Updates install themselves** with one click: only releases that passed the virus scan are installed, and every download is checked against its published checksum.
+<p align="center"><img src="docs/images/26-splash.webp" alt="The splash screen: the app's name and version, a vase printing layer by layer, and what the app is loading" width="600"></p>
+
+The app opens with a splash screen that shows what it's loading. On first start the app asks about your experience, offers an optional **10-minute guided tour**, and helps you connect the AI and Snapmaker Orca. **Updates install themselves** with one click: only releases that passed the virus scan are installed, and every download is checked against its published checksum.
 
 <details>
 <summary><b>"Windows protected your PC"?</b></summary>
