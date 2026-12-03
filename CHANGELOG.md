@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.64.2
+- **Labels use their space.** On every label size the three things you look for are now the biggest: a large color
+  block (the swatch) with the **color name printed in it** (black or white text, whichever reads better), and the
+  **QR code** as large as the label allows. The name grows to fit its block, wrapping onto two lines when that makes
+  it bigger, and the other facts (spool number, type, finish, weight, brand, temperatures) grow to fill what's left.
+  Wide labels put the QR code on the right, square ones put it under the color block, and round ones use a thick
+  color ring.
+
 ## 2.64.1
 - **More label sheets in Print labels:** Premium Label Supply **PLS171** and Spartan Industrial **R009** (both 2⅝ × 2 in,
   15 per sheet), measured from their own templates.

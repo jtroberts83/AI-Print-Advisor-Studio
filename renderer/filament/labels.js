@@ -3,24 +3,24 @@
 // templates (gLabels' Avery US file for the 51xx/5294 sheets, Avery's 0.625 in margins for the 2 in print-to-the-edge
 // sheets). Used by inventory.js (the Print labels window) and test/labels.test.js.
 (function (root) {
-  // kind: how the label is laid out. rows/cols, label w/h, x0/y0 = top-left of the first label, dx/dy = pitch.
-  // qr: QR code size (0 = none); f: font sizes in pt (name, rest); show: the lines after the color name.
+  // rows/cols, label w/h, x0/y0 = top-left of the first label, dx/dy = pitch (inches). qr: room for a QR code.
+  // show: the facts under the first line (#spool · type · finish · weight). lay: force a layout (see labelHtml).
   const FORMATS = [
-    { id:'5160', name:'Avery 5160 / 8160', size:'1 × 2⅝ in', kind:'strip', w:2.625, h:1, cols:3, rows:10, x0:0.15625, y0:0.5, dx:2.78125, dy:1, qr:0.78, f:[9.5, 7], show:['brand','typefin','temps','id'] },
-    { id:'5161', name:'Avery 5161 / 8161', size:'1 × 4 in', kind:'strip', w:4, h:1, cols:2, rows:10, x0:0.15625, y0:0.5, dx:4.1875, dy:1, qr:0.8, f:[11, 7.5], show:['brand','typefin','temps','id'] },
-    { id:'5162', name:'Avery 5162 / 8162', size:'1⅓ × 4 in', kind:'wide', w:4, h:4 / 3, cols:2, rows:7, x0:0.15625, y0:0.8333, dx:4.1875, dy:4 / 3, qr:1.05, sw:0.85, f:[12, 8], show:['brand','typefin','noz','bed','id'] },
-    { id:'5163', name:'Avery 5163 / 8163', size:'2 × 4 in', kind:'wide', w:4, h:2, cols:2, rows:5, x0:0.1625, y0:0.5, dx:4.1875, dy:2, qr:1.3, sw:0.45, swh:1.7, f:[15, 9.5], show:['brand','typefin','noz','bed','dry','id'] },
-    { id:'5164', name:'Avery 5164 / 8164', size:'3⅓ × 4 in', kind:'card', w:4, h:10 / 3, cols:2, rows:3, x0:0.15625, y0:0.5, dx:4.1875, dy:10 / 3, qr:1.45, band:0.75, f:[20, 11], show:['brand','typefin','noz','bed','dry','id'] },
-    { id:'5167', name:'Avery 5167 / 8167', size:'½ × 1¾ in', kind:'tiny', w:1.75, h:0.5, cols:4, rows:20, x0:0.28125, y0:0.5, dx:2.0625, dy:0.5, qr:0, f:[8, 6.3], show:['typeid'] },
-    { id:'pls171', name:'Premium Label Supply PLS171', size:'2⅝ × 2 in', kind:'square', w:2.625, h:2, cols:3, rows:5, x0:0.1875, y0:0.5, dx:2.75, dy:2, qr:0.75, band:0.2, f:[13, 8.5], show:['brand','typefin','noz','bed'] },
-    { id:'r009', name:'Spartan Industrial R009', size:'2⅝ × 2 in', kind:'square', w:2.625, h:2, cols:3, rows:5, x0:0.1937, y0:0.4956, dx:2.75, dy:2, qr:0.75, band:0.2, f:[13, 8.5], show:['brand','typefin','noz','bed'] },
-    { id:'22805', name:'Avery 22805 square', size:'1½ × 1½ in', kind:'square', w:1.5, h:1.5, cols:4, rows:6, x0:0.625, y0:0.625, dx:1.9167, dy:1.65, qr:0.5, band:0.17, f:[10, 7], show:['brand','typefin','temps'] },
-    { id:'22806', name:'Avery 22806 square', size:'2 × 2 in', kind:'square', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:0.7, band:0.2, f:[13, 8.5], show:['brand','typefin','noz','bed'] },
-    { id:'22807', name:'Avery 22807 round', size:'2 in round', kind:'round', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:0.55, ring:0.1, f:[11, 7.5], show:['brand','typefin','temps'] },
-    { id:'5294', name:'Avery 5294 round', size:'2½ in round', kind:'round', w:2.5, h:2.5, cols:3, rows:4, x0:0.21, y0:0.425, dx:2.75, dy:2.515, qr:0.62, ring:0.12, f:[12.5, 8], show:['brand','typefin','noz','bed'] },
-    { id:'roll-30334', name:'Label printer roll', size:'2¼ × 1¼ in (e.g. DYMO 30334)', roll:true, kind:'strip', w:2.25, h:1.25, qr:0.8, f:[11, 7.5], show:['brand','typefin','temps','id'] },
-    { id:'roll-30336', name:'Label printer roll', size:'1 × 2⅛ in (e.g. DYMO 30336)', roll:true, kind:'strip', w:2.125, h:1, qr:0.72, f:[9.5, 6.8], show:['brand','typefin','temps','id'] },
-    { id:'roll-30252', name:'Label printer roll', size:'1⅛ × 3½ in (e.g. DYMO 30252)', roll:true, kind:'strip', w:3.5, h:1.125, qr:0.85, f:[11, 7.5], show:['brand','typefin','temps','id'] },
+    { id:'5160', name:'Avery 5160 / 8160', size:'1 × 2⅝ in', w:2.625, h:1, cols:3, rows:10, x0:0.15625, y0:0.5, dx:2.78125, dy:1, qr:true, show:['brand','temps'] },
+    { id:'5161', name:'Avery 5161 / 8161', size:'1 × 4 in', w:4, h:1, cols:2, rows:10, x0:0.15625, y0:0.5, dx:4.1875, dy:1, qr:true, show:['brand','temps'] },
+    { id:'5162', name:'Avery 5162 / 8162', size:'1⅓ × 4 in', w:4, h:4 / 3, cols:2, rows:7, x0:0.15625, y0:0.8333, dx:4.1875, dy:4 / 3, qr:true, show:['brand','noz','bed'] },
+    { id:'5163', name:'Avery 5163 / 8163', size:'2 × 4 in', w:4, h:2, cols:2, rows:5, x0:0.1625, y0:0.5, dx:4.1875, dy:2, qr:true, show:['brand','noz','bed','dry'] },
+    { id:'5164', name:'Avery 5164 / 8164', size:'3⅓ × 4 in', w:4, h:10 / 3, cols:2, rows:3, x0:0.15625, y0:0.5, dx:4.1875, dy:10 / 3, qr:true, show:['noz','bed','dry'] },
+    { id:'5167', name:'Avery 5167 / 8167', size:'½ × 1¾ in', w:1.75, h:0.5, cols:4, rows:20, x0:0.28125, y0:0.5, dx:2.0625, dy:0.5, qr:false, show:[] },
+    { id:'pls171', name:'Premium Label Supply PLS171', size:'2⅝ × 2 in', w:2.625, h:2, cols:3, rows:5, x0:0.1875, y0:0.5, dx:2.75, dy:2, qr:true, lay:'port', show:['noz','bed','dry'] },
+    { id:'r009', name:'Spartan Industrial R009', size:'2⅝ × 2 in', w:2.625, h:2, cols:3, rows:5, x0:0.1937, y0:0.4956, dx:2.75, dy:2, qr:true, lay:'port', show:['noz','bed','dry'] },
+    { id:'22805', name:'Avery 22805 square', size:'1½ × 1½ in', w:1.5, h:1.5, cols:4, rows:6, x0:0.625, y0:0.625, dx:1.9167, dy:1.65, qr:true, show:['temps'] },
+    { id:'22806', name:'Avery 22806 square', size:'2 × 2 in', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:true, show:['noz','bed'] },
+    { id:'22807', name:'Avery 22807 round', size:'2 in round', kind:'round', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:true, show:['temps'] },
+    { id:'5294', name:'Avery 5294 round', size:'2½ in round', kind:'round', w:2.5, h:2.5, cols:3, rows:4, x0:0.21, y0:0.425, dx:2.75, dy:2.515, qr:true, show:['brand','temps'] },
+    { id:'roll-30334', name:'Label printer roll', size:'2¼ × 1¼ in (e.g. DYMO 30334)', roll:true, w:2.25, h:1.25, qr:true, show:['brand','temps'] },
+    { id:'roll-30336', name:'Label printer roll', size:'1 × 2⅛ in (e.g. DYMO 30336)', roll:true, w:2.125, h:1, qr:true, show:['brand','temps'] },
+    { id:'roll-30252', name:'Label printer roll', size:'1⅛ × 3½ in (e.g. DYMO 30252)', roll:true, w:3.5, h:1.125, qr:true, show:['brand','temps'] },
   ];
   const OLD = { sheet:'5160', roll:'roll-30334' };   // the two formats before 2.64
 
@@ -37,11 +37,9 @@
     const base = { id:'custom', name:'Custom sheet', size:`${+w.toFixed(3)} × ${+h.toFixed(3)} in${round ? ' round' : ''}`, custom:true, shape: round ? 'round' : 'rect',
       w, h, cols, rows, x0:n(c?.x0, D.x0, 0, 8), y0:n(c?.y0, D.y0, 0, 10), dx, dy };
     const fs = (k, lo, hi) => +Math.max(lo, Math.min(hi, m * k)).toFixed(1);
-    if (round) return { ...base, kind:'round', ring:+(w * 0.05).toFixed(3), qr: w >= 1.5 ? +(w * 0.27).toFixed(2) : 0, f:[fs(5.5, 7, 16), fs(3.75, 5.5, 10)], show: w >= 2.3 ? ['brand','typefin','noz','bed'] : w >= 1.5 ? ['brand','typefin','temps'] : ['typeid'] };
-    if (h <= 0.65) return { ...base, kind:'tiny', qr:0, f:[fs(16, 6, 10), fs(12.5, 5.5, 8)], show:['typeid'] };
-    if (h <= 1.2) return { ...base, kind:'strip', qr: w >= 1.8 ? +(h - 0.18).toFixed(2) : 0, f:[fs(10, 8, 12), fs(7.2, 6, 8.5)], show: h >= 0.9 ? ['brand','typefin','temps','id'] : ['brand','typefin','id'] };
-    if (w >= 3 && h <= 2.3) return { ...base, kind:'wide', qr:+Math.min(h - 0.3, 1.4).toFixed(2), sw:0.45, swh:+(h - 0.3).toFixed(2), f:[fs(7.5, 11, 16), fs(4.8, 8, 10)], show: h >= 1.6 ? ['brand','typefin','noz','bed','dry','id'] : ['brand','typefin','noz','bed','id'] };
-    return { ...base, kind:'square', band:+Math.min(0.3, h * 0.1).toFixed(2), qr:+Math.min(1.1, h * 0.36, w * 0.4).toFixed(2), f:[fs(6.5, 9, 18), fs(4.3, 6.3, 11)], show: h >= 1.9 ? ['brand','typefin','noz','bed'] : ['brand','typefin','temps'] };
+    const tiny = h <= 0.65 || w <= 0.8;
+    const show = round ? (w >= 2.3 ? ['brand','temps'] : ['temps']) : tiny ? [] : m >= 1.8 ? ['brand','noz','bed','dry'] : m >= 1.2 ? ['brand','temps'] : ['brand','temps'];
+    return { ...base, kind: round ? 'round' : '', qr: !tiny && m >= 0.85, show };
   }
   const format = (id, custom) => id === 'custom' ? customFormat(custom) : FORMATS.find(f => f.id === (OLD[id] || id)) || FORMATS[0];
   const perPage = (fmt) => fmt.roll ? 1 : fmt.cols * fmt.rows;
@@ -107,43 +105,56 @@
   }
 
   // ---- HTML ----------------------------------------------------------------------------------------------------
+  // Every label puts three things first, as big as the label allows: a color block (the swatch) with the color name
+  // printed in it, and the QR code. The other facts fill the space that's left (fitText sizes all the text).
+  //   wide labels (w ≥ 1.25 h): color block over the facts on the left, QR code the full height on the right
+  //   square / tall labels:      color block across the top (name + brand), facts and QR code below
+  //   round labels:              a thick color ring, name, facts, a big QR code and the spool number in the middle
   const escH = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-  // it: { name, brand, type, finish, weight, noz, bed, dry, id, bg (CSS background of the swatch), qr (image URL) }
-  function lines(fmt, it) {
-    const tf = [it.type, it.finish && it.finish !== 'Standard' ? it.finish : '', it.weight].filter(Boolean).join(' · ');
-    const L = {
-      brand: it.brand,
-      typefin: tf,
-      temps: [it.noz ? `${it.noz} °C` : '', it.bed ? `bed ${it.bed} °C` : ''].filter(Boolean).join(' · '),
-      noz: it.noz ? `Nozzle ${it.noz} °C` : '',
-      bed: it.bed ? `Bed ${it.bed} °C` : '',
-      dry: it.dry ? `Dry ${it.dry}` : '',
-      id: `#${it.id}`,
-      typeid: [it.type, `#${it.id}`].filter(Boolean).join(' · '),
-    };
-    return fmt.show.map(k => L[k] ? `<span class="lb-fit${k === 'id' || k === 'typeid' ? ' lb-id' : ''}">${escH(L[k])}</span>` : '').join('');
+  // black or white text on the color block, whichever reads better (a gradient by its average)
+  function inkFor(f) {
+    const hs = (f && (Array.isArray(f.hex) ? f.hex : [f.hex])) || [];
+    const lum = hs.map(h => /^#?([0-9a-f]{6})$/i.exec(String(h || '').trim())).filter(Boolean).map(m => {
+      const n = parseInt(m[1], 16), c = [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    });
+    if (!lum.length) return '#000';
+    return lum.reduce((a, b) => a + b, 0) / lum.length > 0.2 ? '#000' : '#fff';
   }
+  // A line of facts breaks only between facts ("190–230 °C" never splits), where a label lets lines wrap.
+  const chunks = (list) => list.filter(Boolean).map(c => `<span class="nb">${c}</span>`).join('<span class="sep"> · </span>');
+  function factLines(fmt, it, skipBrand) {
+    const L = {
+      brand: skipBrand ? '' : escH(it.brand),
+      temps: chunks([it.noz ? `${escH(it.noz)} °C` : '', it.bed ? `bed ${escH(it.bed)} °C` : '']),
+      noz: it.noz ? chunks([`Nozzle ${escH(it.noz)} °C`]) : '',
+      bed: it.bed ? chunks([`Bed ${escH(it.bed)} °C`]) : '',
+      dry: it.dry ? chunks([`Dry ${escH(it.dry)}`]) : '',
+    };
+    const first = chunks([`<b class="lb-id">#${escH(it.id)}</b>`, escH(it.type), it.finish && it.finish !== 'Standard' ? escH(it.finish) : '', escH(it.weight)]);
+    return `<span class="lb-fit">${first}</span>` + fmt.show.map(k => L[k] ? `<span class="lb-fit">${L[k]}</span>` : '').join('');
+  }
+  const layoutOf = (fmt) => fmt.kind === 'round' || fmt.shape === 'round' ? 'round' : fmt.lay ? fmt.lay : fmt.w >= 1.25 * fmt.h ? 'land' : 'port';
   function labelHtml(fmt, it) {
-    const [fn, fr] = fmt.f;
-    const name = `<b class="lb-fit lb-name" style="font-size:${fn}pt">${escH(it.name)}</b>`;
-    const text = `<div class="lb-t" style="font-size:${fr}pt">${name}${lines(fmt, it)}</div>`;
-    const qr = fmt.qr && it.qr ? `<img class="lb-qr" alt="" src="${it.qr}" style="width:${fmt.qr}in;height:${fmt.qr}in">` : '';
-    const bg = escH(it.bg || 'background:#ccc');
-    const box = `width:${fmt.w}in;height:${fmt.h}in`;
-    switch (fmt.kind) {
-      case 'wide':
-        return `<div class="lb lb-wide" style="${box}"><span class="lb-sw" style="${bg};width:${fmt.sw}in;height:${fmt.swh || fmt.sw}in"></span>${text}${qr}</div>`;
-      case 'card':
-        return `<div class="lb lb-card" style="${box}"><span class="lb-band" style="${bg};height:${fmt.band}in"></span><div class="lb-row">${text}${qr}</div></div>`;
-      case 'square':
-        return `<div class="lb lb-square" style="${box}"><span class="lb-band" style="${bg};height:${fmt.band}in"></span>${text}<div class="lb-foot" style="font-size:${fr}pt"><span class="lb-id">#${escH(it.id)}</span>${qr}</div></div>`;
-      case 'round':
-        return `<div class="lb lb-round" style="${box}"><span class="lb-ring" style="${bg};padding:${fmt.ring}in"><span></span></span><div class="lb-rin">${text}${qr}<span class="lb-id" style="font-size:${fr}pt">#${escH(it.id)}</span></div></div>`;
-      case 'tiny':
-        return `<div class="lb lb-strip lb-tiny" style="${box}"><span class="lb-stripe" style="${bg}"></span>${text}</div>`;
-      default:
-        return `<div class="lb lb-strip" style="${box}"><span class="lb-stripe" style="${bg}"></span>${text}${qr}</div>`;
+    const { w, h } = fmt, lay = layoutOf(fmt);
+    const pad = Math.max(0.05, Math.min(0.11, Math.min(w, h) * 0.055)), gap = pad * 0.8;
+    const bg = escH(it.bg || 'background:#ccc'), ink = inkFor(it.f);
+    const box = `width:${w}in;height:${h}in;padding:${pad.toFixed(3)}in;gap:${gap.toFixed(3)}in`;
+    const qrImg = (q) => fmt.qr && it.qr && q > 0.3 ? `<img class="lb-qr" alt="" src="${it.qr}" style="width:${q.toFixed(3)}in;height:${q.toFixed(3)}in">` : '';
+    const name = `<b class="lb-name">${escH(it.name)}</b>`;
+    if (lay === 'round') {
+      const ring = w * 0.075, q = w * 0.33;
+      return `<div class="lb lb-round" style="width:${w}in;height:${h}in"><span class="lb-ring" style="${bg};padding:${ring.toFixed(3)}in"><span></span></span>
+        <div class="lb-rin" style="inset:${(w * 0.15).toFixed(3)}in ${(w * 0.13).toFixed(3)}in"><div class="lb-rname">${name}</div><div class="lb-t">${factLines(fmt, it, false)}</div>${qrImg(q)}</div></div>`;
     }
+    const iw = w - 2 * pad, ih = h - 2 * pad;
+    if (lay === 'land') {
+      const q = fmt.qr && it.qr ? Math.min(ih, iw * 0.42) : 0;
+      const bh = ih * (fmt.show.length ? 0.5 : 0.58);
+      return `<div class="lb lb-land" style="${box}"><div class="lb-main" style="gap:${(gap * 0.7).toFixed(3)}in"><div class="lb-block" style="${bg};color:${ink};height:${bh.toFixed(3)}in">${name}</div><div class="lb-t">${factLines(fmt, it, false)}</div></div>${qrImg(q)}</div>`;
+    }
+    const bh = ih * 0.4, q = fmt.qr && it.qr ? Math.min(ih - bh - gap, iw * 0.56) : 0;
+    return `<div class="lb lb-port" style="${box}"><div class="lb-block" style="${bg};color:${ink};height:${bh.toFixed(3)}in">${name}<span class="lb-sub">${escH(it.brand)}</span></div><div class="lb-row" style="gap:${gap.toFixed(3)}in"><div class="lb-t">${factLines(fmt, it, true)}</div>${qrImg(q)}</div></div>`;
   }
   // One printed page. nudge = { x, y } in mm (positive = right / down); outline draws the label edges (for a test
   // print on plain paper).
@@ -163,21 +174,30 @@
   }
   const pageCss = (fmt) => fmt.roll ? `@page{size:${fmt.w}in ${fmt.h}in;margin:0}` : '@page{size:8.5in 11in;margin:0}';
 
-  // Shrinks text that doesn't fit its label (down to `minPt`), then lets it end in "…". The color name is sized on its
-  // own; the other lines of a label shrink together so the label keeps one text size.
+  // Sizes the text to fill each label: the color name as big as fits its space (on one line or wrapped onto two), and
+  // the other lines together at the largest size that fits what's left. Lines still too long at `minPt` end in "…".
   function fitText(rootEl, minPt = 5.5) {
     const minPx = minPt * 96 / 72;
-    const shrink = (el) => {
-      let px = parseFloat(getComputedStyle(el).fontSize);
-      while (el.scrollWidth > el.clientWidth + 0.5 && px > minPx) { px = Math.max(minPx, px - 0.25); el.style.fontSize = px + 'px'; }
-      return px;
+    const best = (lo, hi, set, fits) => {          // the largest size in [lo, hi] (px) that fits
+      set(hi); if (fits()) return hi;
+      for (let i = 0; i < 9; i++) { const mid = (lo + hi) / 2; set(mid); if (fits()) lo = mid; else hi = mid; }
+      set(lo); return lo;
     };
-    for (const t of rootEl.querySelectorAll('.lb-t')) {
-      const name = t.querySelector('.lb-name'); if (name) shrink(name);
-      const rest = [...t.querySelectorAll('.lb-fit:not(.lb-name)')];
-      if (!rest.length) continue;
-      const px = Math.min(...rest.map(shrink));
-      for (const el of rest) el.style.fontSize = px + 'px';
+    const wide = (el) => el.scrollWidth <= el.clientWidth + 0.5;
+    for (const lb of rootEl.querySelectorAll('.lb')) {
+      const name = lb.querySelector('.lb-name'), holder = name && name.parentElement, sub = lb.querySelector('.lb-sub');
+      if (name && holder) {
+        const H = holder.clientHeight, max = lb.classList.contains('lb-round') ? H : H * (sub ? 0.62 : 0.9);
+        best(minPx, Math.max(minPx, max), (px) => {
+          name.style.fontSize = px + 'px';
+          if (sub) sub.style.fontSize = Math.max(minPx, Math.min(px * 0.42, 13)) + 'px';
+        }, () => holder.scrollHeight <= holder.clientHeight + 0.5 && wide(name) && name.scrollWidth <= holder.clientWidth + 0.5);
+      }
+      const t = lb.querySelector('.lb-t'); if (!t) continue;
+      const lines = [...t.querySelectorAll('.lb-fit')];
+      const cap = name ? Math.max(minPx, parseFloat(name.style.fontSize || '12') * 0.72) : 18;
+      best(minPx, Math.max(minPx, Math.min(cap, 18 * 96 / 72)), (px) => { t.style.fontSize = px + 'px'; },
+        () => t.scrollHeight <= t.clientHeight + 0.5 && lines.every(wide));
     }
   }
 

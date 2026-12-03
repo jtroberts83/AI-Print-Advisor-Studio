@@ -7,7 +7,7 @@ const it = (id, type, hex, name, fams = []) => ({ id, type, name, brand: 'B', f:
 
 test('every sheet format fits on US Letter and its labels do not overlap', () => {
   for (const f of L.FORMATS) {
-    assert.ok(f.w > 0 && f.h > 0 && f.show.length, f.id);
+    assert.ok(f.w > 0 && f.h > 0 && Array.isArray(f.show), f.id);
     if (f.roll) continue;
     assert.ok(f.dx >= f.w - 1e-6 && f.dy >= f.h - 1e-6, `${f.id} overlaps`);
     assert.ok(f.x0 >= 0 && f.x0 + (f.cols - 1) * f.dx + f.w <= 8.5 + 1e-3, `${f.id} too wide`);
@@ -60,12 +60,13 @@ test('label HTML escapes text, puts labels on the grid and the type in the margi
   const html = L.pageHtml(fmt, { type: 'PLA', sheet: 1, sheets: 2, cells: [null, x] }, { nudge: { x: 2.54, y: 0 } });
   assert.match(html, /Red &lt;b&gt;/);
   assert.match(html, /A &amp; B/);
-  assert.match(html, /PLA · Matte · 1 kg/);
-  assert.match(html, /190–230 °C · bed 55–65 °C/);
-  assert.match(html, /#007/);
-  assert.match(html, /PLA · sheet 1 of 2/);
+  assert.match(html.replace(/<[^>]+>/g, ''), /#007 · PLA · Matte · 1 kg/);
+  assert.match(html.replace(/<[^>]+>/g, ''), /190–230 °C · bed 55–65 °C/);
+    assert.match(html, /PLA · sheet 1 of 2/);
   assert.match(html, /left:3\.0375in;top:0\.5000in/);            // second label, nudged 0.1 in right
   assert.doesNotMatch(L.labelHtml(L.format('5167'), x), /lb-qr/); // too small for a QR code
+  assert.match(L.labelHtml(fmt, x), /lb-block" style="background:#ff0000;color:#000/);   // name on the swatch, readable ink
+  assert.match(L.labelHtml(fmt, { ...x, f: { hex: '#111111' } }), /color:#fff/);
   for (const f of L.FORMATS) assert.match(L.labelHtml(f, x), /Red &lt;b&gt;/);
 });
 
@@ -80,13 +81,10 @@ test('PLS171 and Spartan R009 (2 5/8 x 2 in, 15 per sheet) match their templates
 
 test('a custom sheet takes the measurements, keeps them sane and picks a layout for the size', () => {
   const sq = L.format('custom', { shape: 'rect', w: 2.5, h: 2.5, cols: 3, rows: 4, x0: 0.5, y0: 0.5, dx: 2.75, dy: 2.5 });
-  assert.deepStrictEqual([sq.kind, sq.w, sq.h, L.perPage(sq), sq.dx], ['square', 2.5, 2.5, 12, 2.75]);
-  assert.ok(sq.qr > 0.5 && sq.f[0] >= 9);
+  assert.deepStrictEqual([sq.w, sq.h, L.perPage(sq), sq.dx, sq.qr], [2.5, 2.5, 12, 2.75, true]);
   const rd = L.format('custom', { shape: 'round', w: 2, h: 9, cols: 3, rows: 4, x0: 0.625, y0: 0.625, dx: 1 });
   assert.deepStrictEqual([rd.kind, rd.h, rd.dx], ['round', 2, 2]);   // round: height = diameter; pitch never below the size
-  assert.strictEqual(L.format('custom', { w: 1.75, h: 0.5 }).kind, 'tiny');
-  assert.strictEqual(L.format('custom', { w: 2.625, h: 1 }).kind, 'strip');
-  assert.strictEqual(L.format('custom', { w: 4, h: 2 }).kind, 'wide');
+  assert.strictEqual(L.format('custom', { w: 1.75, h: 0.5 }).qr, false);   // too small for a QR code
   const bad = L.format('custom', { w: 'x', h: -3, cols: 0, rows: 1e9 });
   assert.ok(bad.w > 0 && bad.h > 0 && bad.cols >= 1 && bad.rows <= 40);
   for (const f of [sq, rd]) assert.match(L.labelHtml(f, { id: '1', name: 'Red', type: 'PLA', brand: 'B', qr: 'data:,' }), /Red/);
