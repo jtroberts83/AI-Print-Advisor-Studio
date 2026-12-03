@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>AI 3D Print Advisor Studio</title>
+<style>
+  :root {
+    --ink: #eaf5f7; --muted: #94b3ba; --faint: #61808a;
+    --teal: #2bb3c0; --teal-d: #1f7a8c; --cyan: #8ff0f7;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; cursor: default; }
+  body { font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+
+  /* the card, with room around it for its shadow (the window itself is transparent) */
+  .card {
+    position: absolute; inset: 22px; border-radius: 14px; overflow: hidden; color: var(--ink);
+    background:
+      radial-gradient(120% 90% at 88% 105%, rgba(43, 179, 192, .30), transparent 55%),
+      radial-gradient(70% 70% at 70% 40%, rgba(31, 122, 140, .22), transparent 70%),
+      linear-gradient(135deg, #071419 0%, #0a1d24 45%, #0c2830 100%);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(143, 240, 247, .09);
+    opacity: 0; transform: scale(.985); transition: opacity .45s ease, transform .6s cubic-bezier(.2, .8, .2, 1);
+  }
+  body.in .card { opacity: 1; transform: none; }
+  body.out .card { opacity: 0; transform: scale(1.01); transition: opacity .38s ease, transform .38s ease; }
+
+  /* fine engineering grid, fading out toward the text */
+  .grid {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(143, 240, 247, .045) 1px, transparent 1px), linear-gradient(90deg, rgba(143, 240, 247, .045) 1px, transparent 1px);
+    background-size: 22px 22px;
+    -webkit-mask-image: linear-gradient(90deg, transparent 18%, #000 62%);
+  }
+  .sheen { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .045), transparent 30%); pointer-events: none; }
+
+  .art { position: absolute; right: 34px; top: -4px; width: 286px; height: 286px; }
+
+  .text { position: absolute; left: 44px; top: 40px; width: 340px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand svg { width: 38px; height: 38px; flex: none; filter: drop-shadow(0 4px 10px rgba(43, 179, 192, .35)); }
+  .eyebrow { font-size: 10.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  h1 { margin-top: 26px; font-size: 35px; line-height: 1.06; font-weight: 300; letter-spacing: -.01em; }
+  h1 b {
+    display: block; font-weight: 650; letter-spacing: -.015em;
+    background: linear-gradient(90deg, #5fd6e0, var(--cyan) 60%, #d9fbfd); -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .tag { margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .ver { margin-top: 18px; font-size: 11.5px; color: var(--faint); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+
+  .foot { position: absolute; left: 44px; right: 44px; bottom: 26px; }
+  .status { font-size: 12px; color: var(--muted); height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .2s; }
+  .bar { position: relative; margin-top: 9px; height: 2px; border-radius: 2px; background: rgba(143, 240, 247, .10); overflow: hidden; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 4%; border-radius: 2px;
+    background: linear-gradient(90deg, var(--teal-d), var(--teal), var(--cyan)); box-shadow: 0 0 10px rgba(143, 240, 247, .7);
+    transition: width .6s cubic-bezier(.2, .8, .2, 1); }
+  .shim { position: absolute; top: 0; bottom: 0; width: 30%; left: -30%;
+    background: linear-gradient(90deg, transparent, rgba(215, 252, 255, .55), transparent); animation: shim 1.6s ease-in-out infinite; }
+  @keyframes shim { to { left: 100%; } }
+  .credits { margin-top: 16px; display: flex; justify-content: space-between; gap: 18px; font-size: 10.5px; line-height: 1.55; color: var(--faint); }
+  .credits span { white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="grid"></div>
+  <svg class="art" id="art" viewBox="0 0 330 330" aria-hidden="true">
+    <defs>
+      <linearGradient id="lay" x1="0" x2="1"><stop offset="0" stop-color="#1f7a8c"/><stop offset=".55" stop-color="#2bb3c0"/><stop offset="1" stop-color="#8ff0f7"/></linearGradient>
+      <radialGradient id="plate" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#2bb3c0" stop-opacity=".45"/><stop offset="1" stop-color="#2bb3c0" stop-opacity="0"/></radialGradient>
+      <filter id="glow" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    <ellipse cx="165" cy="292" rx="132" ry="16" fill="url(#plate)"/>
+    <g id="plateGrid" stroke="rgba(143,240,247,.16)" stroke-width="1"></g>
+    <g id="layers"></g>
+    <g id="head"><rect x="-7" y="-22" width="14" height="14" rx="3" fill="#cfeff3"/><path d="M-4 -8 L4 -8 L1 -2 L-1 -2 Z" fill="#cfeff3"/><circle cx="0" cy="0" r="3.2" fill="#e8feff" filter="url(#glow)"/></g>
+  </svg>
+  <div class="sheen"></div>
+
+  <div class="text">
+    <div class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1f7a8c"/><g fill="#fff"><rect x="23" y="15" width="18" height="7" rx="3.5"/><rect x="18" y="25" width="28" height="7" rx="3.5"/><rect x="13" y="35" width="38" height="7" rx="3.5"/><rect x="9" y="45" width="46" height="7" rx="3.5"/></g></svg>
+      <div class="eyebrow">For the Snapmaker U1</div>
+    </div>
+    <h1>AI 3D Print Advisor<b>Studio</b></h1>
+    <div class="tag">Get great 3D prints on the first try.</div>
+    <div class="ver" id="ver">Version</div>
+  </div>
+
+  <div class="foot">
+    <div class="status" id="status">Starting…</div>
+    <div class="bar"><div class="fill" id="fill"></div><div class="shim"></div></div>
+    <div class="credits">
+      <span>Created by Jamison · AI recommendations by Claude (Anthropic)<br>Built with Electron and three.js · Free and open source (AGPL-3.0)</span>
+      <span style="text-align:right">© 2026<br>github.com/jtroberts83</span>
+    </div>
+  </div>
+</div>
+<script>
+'use strict';
+const q = new URLSearchParams(location.search);
+document.getElementById('ver').textContent = 'Version ' + (q.get('v') || '').replace(/[^0-9A-Za-z.\-]/g, '');
+
+// The art: a small vase printing layer by layer, like the app icon's stacked layers, on a glowing build plate.
+const NS = 'http://www.w3.org/2000/svg', CX = 165, BASE = 284, N = 26, LH = 8.2;
+const grid = document.getElementById('plateGrid');
+for (let i = -6; i <= 6; i++) {   // plate lines in perspective
+  const l = document.createElementNS(NS, 'line');
+  l.setAttribute('x1', CX + i * 9); l.setAttribute('y1', 280); l.setAttribute('x2', CX + i * 21); l.setAttribute('y2', 304);
+  grid.appendChild(l);
+}
+const sstep = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+const half = (t) => 42 + 46 * Math.sin(Math.PI * (0.16 + 0.74 * t)) - 22 * Math.pow(t, 2.4) + 18 * sstep(0.8, 1, t);   // the vase's outline, bottom to top, with a flared lip
+const layers = [], g = document.getElementById('layers');
+for (let i = 0; i < N; i++) {
+  const r = document.createElementNS(NS, 'rect'), w = 2 * half(i / (N - 1)), y = BASE - i * LH;
+  r.setAttribute('x', CX - w / 2); r.setAttribute('y', y - 3); r.setAttribute('height', 6); r.setAttribute('rx', 3);
+  r.setAttribute('fill', 'url(#lay)'); r.setAttribute('width', 0);
+  g.appendChild(r); layers.push({ r, w, y, x0: CX - w / 2 });
+}
+const head = document.getElementById('head');
+const PER = 0.21, HOLD = 1.4, CYCLE = N * PER + HOLD + 0.6;   // seconds per layer, pause when done, fade
+let t0 = null;
+const ease = (x) => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+function frame(now) {
+  if (t0 === null) t0 = now;
+  const t = (Math.max(0, now - t0) / 1000) % CYCLE, built = N * PER;
+  const fade = t > built + HOLD ? 1 - (t - built - HOLD) / 0.6 : 1;
+  g.style.opacity = fade.toFixed(3);
+  layers.forEach((L, i) => {
+    const p = Math.max(0, Math.min(1, (t - i * PER) / PER)), e = ease(p), dir = i % 2 === 0;   // alternate direction like a real toolpath
+    const w = L.w * e;
+    L.r.setAttribute('width', w.toFixed(2));
+    L.r.setAttribute('x', (dir ? L.x0 : L.x0 + L.w - w).toFixed(2));
+    L.r.setAttribute('opacity', p >= 1 ? (0.55 + 0.45 * (i / N)).toFixed(2) : 1);
+    L.r.setAttribute('filter', p > 0 && p < 1 ? 'url(#glow)' : '');
+  });
+  const i = Math.max(0, Math.min(N - 1, Math.floor(t / PER))), L = layers[i], p = Math.min(1, Math.max(0, (t - i * PER) / PER)), dir = i % 2 === 0;
+  const hx = t < built ? (dir ? L.x0 + L.w * ease(p) : L.x0 + L.w - L.w * ease(p)) : CX, hy = (t < built ? L.y : BASE - N * LH - 14) - 4;
+  head.setAttribute('transform', `translate(${hx.toFixed(1)} ${hy.toFixed(1)})`);
+  head.style.opacity = (t < built ? 1 : Math.max(0, 1 - (t - built) / 0.5)).toFixed(2);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+requestAnimationFrame(() => document.body.classList.add('in'));
+
+// messages from the app while it starts: { label, pct } or { close: true }
+const st = document.getElementById('status'), fill = document.getElementById('fill');
+window.splash = (m) => {
+  if (!m || typeof m !== 'object') return;
+  if (m.close) { document.body.classList.add('out'); return; }
+  if (typeof m.label === 'string') st.textContent = m.label.slice(0, 140);
+  if (Number.isFinite(m.pct)) fill.style.width = Math.max(4, Math.min(100, m.pct)) + '%';
+};
+</script>
+</body>
+</html>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.65.0
+- **A splash screen while the app starts.** It shows the app's name, version and credits, a small animation of a vase
+  printing layer by layer, and what the app is doing ("Loading Snapmaker U1 profiles…"). It runs on its own, so it
+  keeps moving even when Windows holds the app up (the first start after an update could sit on a black window for
+  half a minute). The app window appears when it's ready and the splash screen closes, after at least 2½ seconds.
+- **The app window no longer shows before it's ready**, so there's no blank or black window while it starts.
+- The log notes any startup step that takes more than 3 seconds, to find what slows a start.
+
 ## 2.64.5
 - **Bigger color swatch on labels:** the swatch is now larger than the QR code on every label size, so the color is
   easier to judge (the QR code stays big enough to scan).

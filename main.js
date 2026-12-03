@@ -1,3 +1,6 @@
+// the splash screen runs as its own copy of the app (src/splash): nothing else of the app loads in that process
+if (process.argv.includes('--aipa-splash')) { require('./src/splash/run'); return; }
+const T_START = Date.now();
 const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, protocol, net } = require('electron');
 
 // The UI is served from app:// with explicit content types. Loading it as file:// lets Windows decide the
@@ -64,6 +67,12 @@ const TOUR_DATA = require('fs').existsSync(path.join(__dirname, 'demo', 'recordi
 let DEMO = false;   // this run is the tour
 // For testing only: run against a separate data folder so a test never touches your settings or filament.
 if (process.env.AIPA_USER_DATA) app.setPath('userData', process.env.AIPA_USER_DATA);
+// one copy of the app at a time; the first one shows the splash screen straight away (not when started hidden in the tray)
+const gotLock = app.requestSingleInstanceLock();
+const Splash = gotLock && !process.argv.includes('--hidden') ? require('./src/splash').start({
+  version: require('./package.json').version, appPath: app.getAppPath(), isPackaged: app.isPackaged,
+  at: (() => { try { return JSON.parse(require('fs').readFileSync(path.join(app.getPath('userData'), 'window-state.json'), 'utf8')).main; } catch { return null; } })(),
+}) : null;
 // a test copy (its launcher sets AIPA_TEST_LABEL): every window's title says so, to tell it from the real app
 if (process.env.AIPA_TEST_LABEL) app.on('browser-window-created', (_e, w) => {
   const label = String(process.env.AIPA_TEST_LABEL).slice(0, 40);
@@ -132,7 +141,10 @@ async function getPrinters() {
 const progress = (text) => win && win.webContents.send('progress', text);
 // startup state is kept so a page that loads after an update can still ask for it
 function startup(label, pct, done = false, warn = false) {
-  S.startup = { label, pct, done, warn };
+  const now = Date.now(), prev = S.startup;
+  if (prev && prev.at && now - prev.at > 3000) logLine(`startup: "${prev.label}" took ${((now - prev.at) / 1000).toFixed(1)} s`);
+  S.startup = { label, pct, done, warn, at: now };
+  if (Splash && !done) Splash.status(label, pct);
   if (win && !win.isDestroyed()) win.webContents.send('startup', S.startup);
 }
 ipcMain.handle('startup-state', () => S.startup || { label: 'Starting…', pct: 5, done: false });
@@ -284,11 +296,12 @@ const START_HIDDEN = process.argv.includes('--hidden');
 function createWindow() {
   const { maximized: mainMax, ...mainBounds } = savedBounds('main', 1500, 940);
   win = new BrowserWindow({
-    show: !START_HIDDEN, ...mainBounds, minWidth: 1150, minHeight: 720, title: DEMO ? 'AI 3D Print Advisor Studio (guided tour)' : 'AI 3D Print Advisor Studio', backgroundColor: '#E9ECEE', autoHideMenuBar: false,
+    show: false, ...mainBounds, minWidth: 1150, minHeight: 720, title: DEMO ? 'AI 3D Print Advisor Studio (guided tour)' : 'AI 3D Print Advisor Studio', backgroundColor: '#E9ECEE', autoHideMenuBar: false,
     webPreferences: { preload: path.join(__dirname, DEMO ? 'preload-demo.js' : 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
   win.loadURL('app://bundle/renderer/index.html');
-  if (mainMax) { if (START_HIDDEN) win.once('show', () => win.maximize()); else win.maximize(); }
+  if (mainMax) win.once('show', () => win.maximize());
+  win.once('ready-to-show', () => { mainReady.painted = true; revealMain(); });
   rememberBounds('main', win);
   keepInTrayOnClose(win);
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -301,6 +314,21 @@ function createWindow() {
   win.on('closed', () => { if (AMZ.win && !AMZ.win.isDestroyed()) AMZ.win.destroy(); });   // the hidden Amazon window mustn't keep the app running
   const fileArg = process.argv.slice(1).find(a => /\.(3mf|aipsession)$/i.test(a));
   if (fileArg) win.webContents.once('did-finish-load', () => win.webContents.send('open-from-os', fileArg));
+}
+
+// Show the main window once it has drawn itself and startup has finished (or after 90 s at most), never sooner than
+// the splash's minimum time; then the splash goes.
+const mainReady = { painted: false, started: false, shown: false };
+async function revealMain(force = false) {
+  if (mainReady.shown || !win || win.isDestroyed()) return;
+  if (!force && !(mainReady.painted && mainReady.started)) return;
+  mainReady.shown = true;
+  if (Splash) await Splash.ready();
+  if (!win || win.isDestroyed()) return;
+  if (!START_HIDDEN || force) { win.show(); win.focus(); }
+  if (Splash) setTimeout(() => Splash.close(), 120);
+  const s = (Date.now() - T_START) / 1000;
+  if (s > 8) logLine(`window shown ${s.toFixed(1)} s after the app started`);
 }
 
 const MAX_FILAMENTS = 32;
@@ -3630,12 +3658,11 @@ async function pruneOldFiles(maxAgeDays = 14) {
   return removed;
 }
 
-const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 else {
   app.on('second-instance', (_e, argv) => {
     const f = argv.find(a => /\.(3mf|aipsession)$/i.test(a));
-    if (win) { win.show(); if (win.isMinimized()) win.restore(); win.focus(); if (f) win.webContents.send('open-from-os', f); }
+    if (win) { revealMain(true); win.show(); if (win.isMinimized()) win.restore(); win.focus(); if (f) win.webContents.send('open-from-os', f); }
   });
   app.on('open-file', (e, f) => { e.preventDefault(); if (win) win.webContents.send('open-from-os', f); });
   app.whenReady().then(() => {
@@ -3686,6 +3713,8 @@ else {
         startup(`Started with a problem: ${e.message}`, 100, true, true);
       }
     })();
+    S.ready.then(() => { mainReady.started = true; revealMain(); });
+    if (!START_HIDDEN) setTimeout(() => revealMain(true), 90e3);   // never keep the window hidden behind a slow start
   });
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => { Nfc.stop(); Phone.stop(); Monitor.stop(); if (tray) tray.destroy(); });
