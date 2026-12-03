@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.64.4
+- **Cleaner spool labels.** Nothing is printed on the color swatch any more: it's a plain, good-sized block so you can
+  see the real color. The QR code is as big as the swatch (side by side on square labels), and the color name is a
+  bold line in the text, about 1½ times the size of the other facts, instead of the biggest thing on the label.
+
 ## 2.64.3
 - **Spartan Industrial S003** (2½ × 2½ in squares, 12 per sheet) added to Print labels, measured from Spartan's
   template.

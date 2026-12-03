@@ -66,8 +66,7 @@ test('label HTML escapes text, puts labels on the grid and the type in the margi
   assert.match(html, /PLA · sheet 1 of 2/);
   assert.match(html, /left:3\.0375in;top:0\.5000in/);            // second label, nudged 0.1 in right
   assert.doesNotMatch(L.labelHtml(L.format('5167'), x), /lb-qr/); // too small for a QR code
-  assert.match(L.labelHtml(fmt, x), /lb-block" style="background:#ff0000;color:#000/);   // name on the swatch, readable ink
-  assert.match(L.labelHtml(fmt, { ...x, f: { hex: '#111111' } }), /color:#fff/);
+  assert.match(L.labelHtml(fmt, x), /<span class="lb-sw" style="background:#ff0000;[^"]*"><\/span>/);   // nothing printed on the swatch
   for (const f of L.FORMATS) assert.match(L.labelHtml(f, x), /Red &lt;b&gt;/);
 });
 
