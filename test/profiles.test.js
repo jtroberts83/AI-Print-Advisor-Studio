@@ -68,3 +68,25 @@ test('newer profiles the slicer downloaded are used over the installed ones; old
     assert.strictEqual(lib.flatten('machine', 'Test H3 0.4 nozzle').machine_start_gcode, 'H3 START (installed)');
   });
 });
+
+test('a preset from another brand loads just that preset; a base preset no brand has reads nothing more', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aipa-prof-'));
+  const exe = fakeBambu(root, { installed: '02.09.00.74' });
+  const dir = path.join(root, 'Bambu Studio', 'resources', 'profiles');
+  for (const v of ['Other', 'Third']) {
+    write(path.join(dir, `${v}.json`), { name: v, version: '1.0', machine_list: [], process_list: [], filament_list: [{ name: `${v} PLA`, sub_path: `filament/${v} PLA.json` }] });
+    write(path.join(dir, v, 'filament', `${v} PLA.json`), { type: 'filament', name: `${v} PLA`, instantiation: 'true', filament_type: ['PLA'] });
+  }
+  withAppData(path.join(root, 'AppData'), () => {
+    const { ProfileLibrary } = require('../src/profiles.js');
+    const lib = new ProfileLibrary(exe, { machine: 'Test H3 0.4 nozzle', cacheFile: path.join(root, 'index.json') });
+    assert.deepStrictEqual([...lib.loadedVendors].sort(), ['BBL']);
+    assert.deepStrictEqual(lib.flatten('filament', 'Other PLA').filament_type, ['PLA']);
+    assert.ok(lib.byType.filament.has('Other PLA') && !lib.byType.filament.has('Third PLA'));   // just that preset's file
+    assert.throws(() => lib.flatten('filament', 'Generic PCTG'), /no filament preset named "Generic PCTG"/);
+    assert.ok(!lib.loadedVendors.has('Third') && !lib.allLoaded);
+    // the brands' lists are kept in the saved index, so the next start needn't read them again
+    const again = new ProfileLibrary(exe, { machine: 'Test H3 0.4 nozzle', cacheFile: path.join(root, 'index.json') });
+    assert.deepStrictEqual(again.presetVendors().get('filament:Third PLA'), ['Third', 'filament/Third PLA.json']);
+  });
+});

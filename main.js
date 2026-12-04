@@ -1,6 +1,8 @@
 // the splash screen runs as its own copy of the app (src/splash): nothing else of the app loads in that process
 if (process.argv.includes('--aipa-splash')) { require('./src/splash/run'); return; }
 const T_START = Date.now();
+// what the main thread does while starting, written to the log when a start is slow (src/startprof.js)
+const StartProf = require('./src/startprof'); StartProf.begin();
 const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, protocol, net } = require('electron');
 
 // The UI is served from app:// with explicit content types. Loading it as file:// lets Windows decide the
@@ -3742,18 +3744,21 @@ else {
     });
     DEMO = decideTour();
     // window first; everything slow happens after it is on screen, with progress shown in the app
-    createWindow();
-    applyNfcConfig().catch(e => logLine('spool tag reader:', e));
-    startAmazonWatch();   // the daily Amazon filament check (off until turned on in Settings)
-    applyPhoneConfig().catch(e => logLine('phone access:', e));
-    if (!DEMO) { ensureTray(); applyMonitorConfig().catch(e => logLine('print monitor:', e)); }
-    buildMenu().catch(e => logLine('menu failed:', e));
-    cleanUpAfterUpdate();
-    scheduleUpdateChecks();
+    // each part that holds the app up for over a second is named in the log (a slow start is then easy to place)
+    const timed = (name, fn) => { const t = Date.now(); try { return fn(); } finally { if (Date.now() - t > 1000) logLine(`startup: ${name} took ${((Date.now() - t) / 1000).toFixed(1)} s`); } };
+    timed('opening the window', () => createWindow());
+    timed('spool tag reader', () => applyNfcConfig().catch(e => logLine('spool tag reader:', e)));
+    timed('Amazon check', () => startAmazonWatch());   // the daily Amazon filament check (off until turned on in Settings)
+    timed('phone access', () => applyPhoneConfig().catch(e => logLine('phone access:', e)));
+    if (!DEMO) { timed('tray icon', () => ensureTray()); timed('Print Monitor', () => applyMonitorConfig().catch(e => logLine('print monitor:', e))); }
+    timed('menu', () => buildMenu().catch(e => logLine('menu failed:', e)));
+    timed('cleaning up after an update', () => cleanUpAfterUpdate());
+    timed('update checks', () => scheduleUpdateChecks());
     logLine(`started AI 3D Print Advisor Studio ${require('./package.json').version} on ${process.platform} ${process.arch}`); // the log always exists, for bug reports
     // a busy main thread freezes the window ("Not responding"): long stalls go in the log, for bug reports
     { let last = Date.now(); setInterval(() => { const n = Date.now(), gap = n - last - 1000; if (gap > 4000) logLine(`main thread was busy for ${(gap / 1000).toFixed(1)} s`); last = n; }, 1000).unref(); }
     const t0 = Date.now();
+    setTimeout(() => StartProf.finish({ slowMs: 0, log: logLine, dir: path.join(app.getPath('userData'), 'logs'), appDir: __dirname }), 150e3).unref();   // never profile past a stuck start
     S.ready = (async () => {
       try {
         startup('Reading your settings and print log…', 15);
@@ -3768,6 +3773,7 @@ else {
         startup(info.available ? `Ready. Snapmaker Orca found with ${info.filaments.length} U1 filament presets.` : 'Ready. Snapmaker Orca wasn’t found, so slicing is off until you set it in Settings.', 100, true, !info.available);
         setTimeout(() => pruneOldFiles().catch(() => {}), 15000); // housekeeping, after startup
         if (Date.now() - t0 > 5000) logLine(`startup took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+        StartProf.finish({ slowMs: 8000, log: logLine, dir: path.join(app.getPath('userData'), 'logs'), appDir: __dirname });
       } catch (e) {
         S.printLog = S.printLog || await new PrintLog(app.getPath('userData')).load();
         startup(`Started with a problem: ${e.message}`, 100, true, true);

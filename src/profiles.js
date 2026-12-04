@@ -141,6 +141,7 @@ class ProfileLibrary {
       if (cached && cached.stamp === stamp && cached.dir === this.dir && cached.machine === this.machine) {
         for (const t of ['machine', 'process', 'filament']) this.byType[t] = new Map(cached.byType[t]);
         for (const v of cached.vendors) this.loadedVendors.add(v);
+        if (Array.isArray(cached.presetVendors)) this._presetVendors = new Map(cached.presetVendors);
       } else {
         // the printer's own brand is the likeliest place, so try it first before searching every brand
         const guess = { 'snapmaker-orca': 'Snapmaker' }[this.kind] || (/^Bambu Lab/.test(this.machine) ? 'BBL' : this.machine.split(' ')[0]);
@@ -152,7 +153,7 @@ class ProfileLibrary {
         if (cacheFile) {
           try {
             fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-            fs.writeFileSync(cacheFile, JSON.stringify({ stamp, dir: this.dir, machine: this.machine, vendors: [...this.loadedVendors], byType: Object.fromEntries(Object.entries(this.byType).map(([t, m]) => [t, [...m]])) }));
+            fs.writeFileSync(cacheFile, JSON.stringify({ stamp, dir: this.dir, machine: this.machine, vendors: [...this.loadedVendors], byType: Object.fromEntries(Object.entries(this.byType).map(([t, m]) => [t, [...m]])), presetVendors: [...this.presetVendors()] }));
           } catch {}
         }
       }
@@ -247,6 +248,49 @@ class ProfileLibrary {
   }
   indexSystem(vendors) { for (const v of vendors) this.loadVendor(v); } // older callers
 
+  // Which brand has each system preset, from the brands' own lists (<vendor>.json: machine_list, process_list,
+  // filament_list; the slicer itself loads presets from these lists). Reading ~60 small lists is quick; reading every
+  // brand's presets is thousands of files (Snapmaker Orca: about 8,700), which with a cold disk and antivirus
+  // scanning each file held the app's start up for a minute. Saved in the profile index.
+  presetVendors() {
+    if (this._presetVendors) return this._presetVendors;
+    const m = new Map();
+    if (this.dir) {
+      for (const v of this.vendors()) {
+        if (fs.existsSync(path.join(this.dir, `${v}.opc`))) continue;   // packs carry no list; see findPreset
+        const j = readJson(path.join(this.vendorDir(v), `${v}.json`));
+        if (!j) continue;
+        for (const t of ['machine', 'process', 'filament']) {
+          for (const e of Array.isArray(j[`${t}_list`]) ? j[`${t}_list`] : []) {
+            const k = `${t}:${e && e.name}`;
+            if (e && e.name && typeof e.sub_path === 'string' && !m.has(k)) m.set(k, [v, e.sub_path]);
+          }
+        }
+      }
+    }
+    return (this._presetVendors = m);
+  }
+
+  // A preset that isn't indexed yet (e.g. a user preset based on another brand's filament): read just its own file
+  // (its parents are found the same way as they're needed). One that no brand lists (often a base preset an update
+  // of the slicer removed) is simply missing, so nothing more is read; only packed brands (.opc, which have no
+  // list) are opened to look.
+  findPreset(type, name) {
+    const hit = this.presetVendors().get(`${type}:${name}`);
+    if (Array.isArray(hit) && !this.byType[type].has(name)) {
+      const [v, sub] = hit, file = path.join(this.vendorDir(v), v, sub);
+      const j = readJson(file);
+      if (j && j.name === name) this.byType[type].set(name, { ...j, __vendor: v, __file: file });
+      else this.loadVendor(v);   // the list and the files disagree: read the brand as before
+    }
+    let p = this.byType[type].get(name);
+    if (!p) {
+      for (const pv of this.vendors()) if (fs.existsSync(path.join(this.dir, `${pv}.opc`))) this.loadVendor(pv);
+      p = this.byType[type].get(name);
+    }
+    return p;
+  }
+
   loadAllVendors() {
     if (this.allLoaded || !this.dir) return;
     this.allLoaded = true;
@@ -323,7 +367,7 @@ class ProfileLibrary {
 
   flatten(type, name, depth = 0) {
     let p = this.byType[type].get(name);
-    if (!p && !this.allLoaded) { this.loadAllVendors(); p = this.byType[type].get(name); }
+    if (!p && !this.allLoaded) p = this.findPreset(type, name);
     if (!p) throw new Error(`${this.slicer.label} has no ${type} preset named "${name}".`);
     let base = {};
     if (p.inherits && depth < 12) base = this.flatten(type, p.inherits, depth + 1);
@@ -353,7 +397,8 @@ class ProfileLibrary {
     // so this is decided before walking up the inheritance chain)
     if (this.slicer.filamentLibrary && entry.__vendor === this.slicer.filamentLibrary) return true;
     if (entry.inherits) {
-      const parent = this.byType.filament.get(entry.inherits) || this.byType.process.get(entry.inherits);
+      const parent = this.byType.filament.get(entry.inherits) || this.byType.process.get(entry.inherits)
+        || (!this.allLoaded && (this.findPreset('filament', entry.inherits) || this.findPreset('process', entry.inherits)));
       if (parent) return this.compatible(parent, machineName);
     }
     // no list: a vendor's own presets name the printer they're for; library presets suit everyone

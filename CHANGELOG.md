@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.67.1
+- **Fixed: the app could sit on the splash screen for up to a minute after an update.** A few of your own Snapmaker
+  Orca filament presets can be based on a preset that newer Snapmaker Orca no longer has, or on another brand's
+  filament. To look for it, the app read every printer brand's profiles (about 8,700 files) on every start, which is
+  quick once Windows has the files cached, but with a cold disk and antivirus checking each file it took 30–60 s. It
+  now looks the preset up in the brands' own lists and reads only the one file it needs (about 240 files read at
+  start instead of 7,500). The list of filament presets is exactly the same as before.
+- If a start is still slow, the splash screen says it's still working, and the log names what took the time (a short
+  summary, plus a profile file in the logs folder for a closer look). Nothing leaves your computer.
+
 ## 2.67.0
 - **Color mixer** (under the toolheads): the colors you can make from the filaments you have.
   - **Layer blends**: every pair of your toolheads' filaments in 10 % steps (and 3-filament blends), shown as they'll

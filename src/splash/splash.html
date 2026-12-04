@@ -147,12 +147,19 @@ requestAnimationFrame(() => document.body.classList.add('in'));
 
 // messages from the app while it starts: { label, pct } or { close: true }
 const st = document.getElementById('status'), fill = document.getElementById('fill');
+let lastLabel = '', changedAt = Date.now(), closing = false;
 window.splash = (m) => {
   if (!m || typeof m !== 'object') return;
-  if (m.close) { document.body.classList.add('out'); return; }
-  if (typeof m.label === 'string') st.textContent = m.label.slice(0, 140);
+  if (m.close) { closing = true; document.body.classList.add('out'); return; }
+  if (typeof m.label === 'string' && m.label !== lastLabel) { lastLabel = m.label; changedAt = Date.now(); st.textContent = m.label.slice(0, 140); }
   if (Number.isFinite(m.pct)) fill.style.width = Math.max(4, Math.min(100, m.pct)) + '%';
 };
+// a step that takes a while (often the first start after an update, while Windows checks the new files): say it's
+// still going, so the app doesn't look stuck
+setInterval(() => {
+  if (closing || Date.now() - changedAt < 12000) return;
+  st.textContent = 'Still starting… the first start after an update can take up to a minute.';
+}, 1000);
 </script>
 </body>
 </html>
