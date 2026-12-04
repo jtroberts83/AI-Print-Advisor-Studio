@@ -195,7 +195,23 @@
     }
   }
 
-  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, pageCss, fitText, TYPE_ORDER };
+  // ---- which spools a print covers (2.69) ----------------------------------------------------------------------
+  // spools: [{ id, status, labeled }] (labeled = when its label was printed, missing = never). inStock: the statuses
+  // of spools on the shelf. 'new' = on the shelf without a printed label, 'all' = on the shelf, 'pick' = the ids
+  // the user ticked (any status, in the order of the list).
+  function spoolsFor(mode, spools, { inStock = null, picked = [] } = {}) {
+    const shelf = (s) => !inStock || inStock.has(s.status);
+    if (mode === 'pick') { const p = new Set(picked); return spools.filter(s => p.has(s.id)); }
+    if (mode === 'new') return spools.filter(s => shelf(s) && !s.labeled);
+    return spools.filter(shelf);
+  }
+  // search: every word typed must appear somewhere in the spool's text (any order, any case)
+  function matches(text, q) {
+    const t = String(text || '').toLowerCase();
+    return String(q || '').toLowerCase().split(/\s+/).filter(Boolean).every(w => t.includes(w));
+  }
+
+  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SpoolLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);

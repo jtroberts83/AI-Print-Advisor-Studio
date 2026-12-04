@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.69.0
+Spool labels remember which spools have been labeled, so new filament doesn't mean reprinting every sheet.
+- **Print labels → Spools: Not labeled yet / All on the shelf / Choose…** "Not labeled yet" prints only the spools
+  whose label hasn't been printed (it's the starting choice from Settings when there are any). "Choose…" lists the
+  spools with a search box (color, brand, type, #spool, location), tick boxes and each spool's label state.
+- After printing, the app asks whether the labels came out; only a "yes" marks those spools as labeled (cancelled or
+  failed prints change nothing). The spool's history shows when its label was printed.
+- Labels printed before this version: the window offers to mark every spool on the shelf as labeled once, and
+  "Choose…" can mark ticked spools as labeled or not labeled without printing.
+- Settings → Print labels… shows how many spools don't have a label yet.
+- "Choose…" lists the newest spools first (or by spool number or color), with color chips and a type filter.
+- **Newest added first in the filament library**: Inventory → Sort: Newest added (when the filament's newest spool was
+  added to the library, unlike Newest order, which uses the order date), and an **Added** column in Spools (newest
+  first on the first click).
+
 ## 2.68.3
 - Fixed a loop where a model whose filaments had to be renumbered for the toolheads (e.g. a 5-color Bambu file using
   filaments 1, 3, 4 and 5 shown as T1–T4) kept showing “Preparing the project…” over and over after a restored

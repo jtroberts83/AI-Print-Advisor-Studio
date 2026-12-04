@@ -300,6 +300,8 @@ function setRem(s, g, type = 'weight', extra = {}) {
 // ======================================================================
 // Derived view of filaments
 // ======================================================================
+// when a spool came into the library (its first history entry; spools from before the history kept: when it was bought)
+const spoolAdded = (s) => (s.log && s.log[0] && s.log[0].t) || s.bought || '';
 function allFilaments() {
   const defs = BASE.concat(state.custom.map(c => ({ ...c, sources:[], custom:true, imgFromBundle:false, spec: specFor(c.brand, c.line, c.finish) })));
   return defs.map(f => {
@@ -312,7 +314,8 @@ function allFilaments() {
     return { ...f, fams, fx, spools:sp, stock, qty:stock.length,
       ordered: sp.filter(s => s.status === 'ordered').length,
       remG: stock.reduce((t, s) => t + s.rem, 0), low: Math.max(0, ...sp.map(lowLevel)),
-      lastDate: f.sources?.map(s => s.date).sort().pop() || f.added || '', hay };
+      lastDate: f.sources?.map(s => s.date).sort().pop() || f.added || '',
+      addedAt: sp.map(spoolAdded).sort().pop() || f.added || '', hay };
   });
 }
 
@@ -339,6 +342,7 @@ function sorter(a, b) {
     case 'remaining': return (a.qty ? a.remG : 1e9) - (b.qty ? b.remG : 1e9);
     case 'rating': return (b.fx.rating || 0) - (a.fx.rating || 0) || a.color.localeCompare(b.color);
     case 'date': return b.lastDate.localeCompare(a.lastDate) || a.color.localeCompare(b.color);
+    case 'added': return b.addedAt.localeCompare(a.addedAt) || a.color.localeCompare(b.color);
     default: return FAM_INDEX[primaryFam(a)] - FAM_INDEX[primaryFam(b)] || a.color.localeCompare(b.color) || a.brand.localeCompare(b.brand);
   }
 }
@@ -489,7 +493,7 @@ function renderSpools(fil) {
   const cols = [
     ['id','#', r => r.s.id], ['color','Filament', r => r.f.color], ['brand','Brand', r => r.f.brand + r.f.line], ['type','Type', r => r.f.type],
     ['status','Status', r => STATUSES.findIndex(x => x.k === r.s.status)], ['rem','Remaining', r => r.s.rem], ['loc','Location', r => locName(r.s.loc) || '~'],
-    ['bought','Bought', r => r.s.bought || ''], ['price','Paid', r => r.s.price ?? -1], ['used','Last used', r => r.s.used || ''],
+    ['added','Added', r => spoolAdded(r.s)], ['bought','Bought', r => r.s.bought || ''], ['price','Paid', r => r.s.price ?? -1], ['used','Last used', r => r.s.used || ''],
   ];
   const key = cols.find(c => c[0] === ui.tsort) || cols[0];
   rows.sort((a, b) => { const x = key[2](a), y = key[2](b); return (x < y ? -1 : x > y ? 1 : 0) * (ui.tasc ? 1 : -1); });
@@ -514,6 +518,7 @@ function renderSpools(fil) {
       <td>${stPill(s.status)}</td>
       <td><div class="rem"><div class="meter"><i class="${['','low','crit'][lowLevel(s)]}" style="width:${Math.min(100, 100 * s.rem / f.grams)}%"></i></div>${s.rem} g</div></td>
       <td>${esc(locName(s.loc)) || '<span class="muted">—</span>'}</td>
+      <td>${fmtDate(spoolAdded(s))}</td>
       <td>${fmtDate(s.bought)}</td>
       <td>${fmt$(s.price)}</td>
       <td>${fmtDate(s.used) || '<span class="muted">—</span>'}</td>
@@ -621,6 +626,8 @@ function evText(e) {
     case 'use': return `Used ${-e.delta} g${e.note ? ' (' + e.note + ')' : ''}, ${e.rem} g left`;
     case 'weight': return `Set remaining to ${e.rem} g`;
     case 'tag': return `Linked ${T.tagLabel(e.id)}`;
+    case 'label': return 'Label printed';
+    case 'unlabel': return 'Marked as not labeled';
     case 'untag': return `Unlinked ${T.tagLabel(e.id)}`;
     case 'ordercheck': return e.note || 'Order check';
     case 'tagwrite': return `Wrote this filament to ${T.tagLabel(e.id)} (${e.format === 'opentag3d' ? 'OpenTag3D' : 'OpenSpool'})`;
@@ -666,7 +673,7 @@ function renderSettings(fil) {
         <button class="btn" data-backup>Download backup</button>
         <button class="btn" data-restore>Restore backup…</button>
         <button class="btn" data-export-csv>Export spools CSV</button>
-        <button class="btn" data-labels-all>Print labels for all in-stock spools</button>
+        <button class="btn" data-labels-all>${(() => { const n = Object.values(state.spools).filter(s => IN_STOCK.has(s.status) && !s.labeled).length; return `Print labels…${n ? ` (${n} not labeled yet)` : ''}`; })()}</button>
       </div>
       <div class="actions"><button class="btn danger" data-resetall>${ORDERS.length ? 'Reset everything to the imported order data' : 'Erase everything and start over'}</button></div>
     </div>
@@ -1206,41 +1213,120 @@ function labelItem(s, f) {
     weight: fmtKg(f.grams), noz: f.fx.nozzle || f.spec?.n || typ.nozzle || '', bed: f.fx.bed || f.spec?.b || typ.bed || '',
     dry: f.fx.dry || f.spec?.d || typ.dry || '', bg: swatchStyle(f) };
 }
-function printLabels(ids) {
-  if (!ids.length) return toast('No spools to label');
-  const fil = Object.fromEntries(allFilaments().map(f => [f.id, f]));
-  const items = ids.map(id => state.spools[id]).filter(s => s && fil[s.fid]).map(s => labelItem(s, fil[s.fid]));
-  if (!items.length) return toast('No spools to label');
-  lbJob = { items, types: new Set(items.map(i => i.type || 'Other')), startAt: 1, outline: false };
+// Which spools: the ones whose label hasn't been printed yet (each spool remembers when its label was printed, once
+// the user confirms the print came out), all on the shelf, or picked from a searchable list.
+//   printLabels()           → new ones if there are any, else all on the shelf
+//   printLabels(ids)        → those spools, ticked in the list (a selection, one filament's spools)
+function printLabels(ids = null) {
+  const shelf = Object.values(state.spools).filter(s => IN_STOCK.has(s.status));
+  if (!ids && !shelf.length) return toast('No spools to label');
+  if (ids && !ids.length) return toast('No spools to label');
+  const mode = ids ? 'pick' : shelf.some(s => !s.labeled) ? 'new' : 'all';
+  lbJob = { mode, picked: new Set(ids || []), q: '', fams: [], ptype: '', sort: 'added', offTypes: new Set(), startAt: 1, outline: false, cache: new Map(), printed: null };
   $('#modal').innerHTML = `<button class="x" data-close>×</button><div class="lbdlg" id="lbdlg"></div>`;
   $('#overlay').classList.add('open');
   renderLabelDlg();
 }
+const spoolList = () => Object.values(state.spools).sort((a, b) => a.id.localeCompare(b.id));
+// the spools of this print, as labels (made once per spool: the QR code is cached on the item)
+function labelItems() {
+  const fil = Object.fromEntries(allFilaments().map(f => [f.id, f]));
+  const picked = spoolList().filter(s => lbJob.picked.has(s.id)).map(s => s.id);
+  return LB.spoolsFor(lbJob.mode, spoolList(), { inStock: IN_STOCK, picked }).filter(s => fil[s.fid]).map(s => {
+    if (!lbJob.cache.has(s.id)) lbJob.cache.set(s.id, labelItem(s, fil[s.fid]));
+    return lbJob.cache.get(s.id);
+  });
+}
 function labelPages() {
   const fmt = labelFormat();
-  const groups = LB.groupByType(lbJob.items.filter(i => lbJob.types.has(i.type || 'Other')));
-  return { fmt, groups, pages: LB.paginate(fmt, groups, lbJob.startAt) };
+  const items = labelItems();
+  const groups = LB.groupByType(items.filter(i => !lbJob.offTypes.has(i.type || 'Other')));
+  return { fmt, items, groups, pages: LB.paginate(fmt, groups, lbJob.startAt) };
+}
+// the text a spool is found by in the list
+function spoolSearchText(s, f) { return `#${s.id} ${s.id} ${f.color} ${f.brand} ${f.line || ''} ${f.type} ${f.finish || ''} ${locName(s.loc) || ''}`; }
+// the spools offered in "Choose": the ones on the shelf, plus any ticked ones that aren't (e.g. a used-up spool picked
+// in the Spools list), filtered by the search
+// (and the color and type chips; newest first, by spool number or by color)
+function pickBase() {
+  const fil = Object.fromEntries(allFilaments().map(f => [f.id, f]));
+  return spoolList().filter(s => fil[s.fid] && (IN_STOCK.has(s.status) || lbJob.picked.has(s.id))).map(s => ({ s, f: fil[s.fid] }));
+}
+function pickRows() {
+  const rows = pickBase().filter(({ s, f }) => LB.matches(spoolSearchText(s, f), lbJob.q) &&
+    (!lbJob.fams.length || lbJob.fams.some(x => f.fams.includes(x))) && (!lbJob.ptype || f.type === lbJob.ptype));
+  const by = {
+    added: (a, b) => spoolAdded(b.s).localeCompare(spoolAdded(a.s)) || b.s.id.localeCompare(a.s.id),
+    id: (a, b) => a.s.id.localeCompare(b.s.id),
+    color: (a, b) => FAM_INDEX[primaryFam(a.f)] - FAM_INDEX[primaryFam(b.f)] || a.f.color.localeCompare(b.f.color) || a.s.id.localeCompare(b.s.id),
+  };
+  return rows.sort(by[lbJob.sort] || by.added);
+}
+// the color and type chips above the list: only the ones the spools on offer have
+function renderPickChips() {
+  const box = $('#lbchips'); if (!box) return;
+  const base = pickBase();
+  const fams = FAMS.map(([x]) => [x, base.filter(r => r.f.fams.includes(x)).length]).filter(([x, n]) => n || lbJob.fams.includes(x));
+  const types = [...new Set(base.map(r => r.f.type))].sort();
+  box.innerHTML = `${types.length > 1 ? `<select class="sel small" data-lb-ptype aria-label="Type"><option value="">All types</option>${types.map(t => `<option ${t === lbJob.ptype ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
+    ${fams.map(([x, n]) => `<button type="button" class="chip ${lbJob.fams.includes(x) ? 'on' : ''}" data-lb-fam="${esc(x)}">${famDot(x)}${esc(x)}<small>${n}</small></button>`).join('')}
+    ${lbJob.fams.length || lbJob.ptype ? '<button type="button" class="linkbtn" data-lb-clearf>clear</button>' : ''}`;
+}
+function renderPickList() {
+  const box = $('#lbpick'); if (!box) return;
+  renderPickChips();
+  const rows = pickRows();
+  box.innerHTML = rows.length ? rows.map(({ s, f }) => `<label class="lbprow ${lbJob.picked.has(s.id) ? 'on' : ''}"><input type="checkbox" data-lb-pick="${s.id}" ${lbJob.picked.has(s.id) ? 'checked' : ''}>
+      ${itemSwatch(f, '')} <span class="sid">#${s.id}</span> <span class="grow"><b>${esc(f.color)}</b> <span class="muted">${esc([f.brand, f.line].filter(Boolean).join(' '))} · ${esc(f.type)}${s.loc ? ` · ${esc(locName(s.loc))}` : ''}</span></span>
+      <span class="lbstate ${s.labeled ? '' : 'new'}">${s.labeled ? `Label printed ${fmtDate(s.labeled)}` : 'No label yet'}</span></label>`).join('')
+    : `<p class="muted" style="margin:8px">No spools match “${esc(lbJob.q)}”.</p>`;
+  const n = lbJob.picked.size;
+  const c = $('#lbpickn'); if (c) c.textContent = `${n} ticked`;
+}
+// after printing: the user says whether the labels came out, and only then are the spools marked as labeled
+function markLabeled(ids, on) {
+  for (const id of ids) {
+    const s = state.spools[id]; if (!s) continue;
+    if (on) { s.labeled = nowISO(); logEv(s, 'label'); } else if (s.labeled) { delete s.labeled; logEv(s, 'unlabel'); }
+  }
+  persist();
 }
 function renderLabelDlg() {
   const box = $('#lbdlg'); if (!box || !lbJob) return;
-  const { fmt, groups, pages } = labelPages();
+  const { fmt, items, groups, pages } = labelPages();
   const nudge = state.settings.labelNudge || { x: 0, y: 0 };
-  const counts = LB.groupByType(lbJob.items).map(g => [g.type, g.items.length]);
+  const counts = LB.groupByType(items).map(g => [g.type, g.items.length]);
   const n = groups.reduce((t, g) => t + g.items.length, 0);
   const qrOn = !!BOOT.linkBase;
   // QR codes are made once per spool, only when this format has room for one
-  if (fmt.qr && qrOn) for (const it of lbJob.items) if (it.qr === undefined) it.qr = labelQrUrl(it.id);
+  if (fmt.qr && qrOn) for (const it of items) if (it.qr === undefined) it.qr = labelQrUrl(it.id);
   const sheetsOf = (t) => pages.filter(p => p.type === t).length;
-  const sum = !n ? 'Tick at least one type.' : fmt.roll ? `${n} label${n === 1 ? '' : 's'}, one per spool.`
+  const shelf = spoolList().filter(s => IN_STOCK.has(s.status));
+  const unlabeled = shelf.filter(s => !s.labeled).length;
+  const never = !Object.values(state.spools).some(s => s.labeled || (s.log || []).some(e => e.type === 'label' || e.type === 'unlabel'));
+  const modeBtn = (m, label) => `<button type="button" class="${lbJob.mode === m ? 'on' : ''}" data-lb-mode="${m}" aria-pressed="${lbJob.mode === m}">${label}</button>`;
+  const sum = !items.length ? (lbJob.mode === 'new' ? 'Every spool on the shelf has a printed label.' : lbJob.mode === 'pick' ? 'Tick the spools to print labels for.' : 'No spools on the shelf.')
+    : !n ? 'Tick at least one type.' : fmt.roll ? `${n} label${n === 1 ? '' : 's'}, one per spool.`
     : `${n} label${n === 1 ? '' : 's'} on ${pages.length} sheet${pages.length === 1 ? '' : 's'}: ${groups.map(g => `${esc(g.type)} ${sheetsOf(g.type)}`).join(' · ')}.`;
   const ae = document.activeElement, fk = ae && ae.closest && ae.closest('#lbdlg') && Object.keys(ae.dataset || {})[0];
   const focus = fk ? `[data-${fk.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}${ae.dataset[fk] ? `="${CSS.escape(ae.dataset[fk])}"` : ''}]` : '';
+  const pickScroll = $('#lbpick')?.scrollTop || 0;
   box.innerHTML = `<h2>Print labels</h2>
     <p class="muted" style="margin:0;font-size:13.5px">One label per spool. Each type gets its own sheets, colors in rainbow order (white, natural, grey and black first, browns last).</p>
+    ${lbJob.printed ? `<div class="lbask" role="status"><b>Did the ${lbJob.printed.length} label${lbJob.printed.length === 1 ? '' : 's'} print correctly?</b> Then the app remembers ${lbJob.printed.length === 1 ? 'that spool' : 'those spools'} as labeled, and “Not labeled yet” leaves ${lbJob.printed.length === 1 ? 'it' : 'them'} out next time.
+      <span class="lbact2"><button class="btn primary small" data-lb-done="yes">Yes, mark ${lbJob.printed.length === 1 ? 'it' : 'them'} as labeled</button><button class="btn small" data-lb-done="no">No, they didn’t print</button></span></div>` : ''}
     <div class="lbopts">
+      <span class="lbtop">Spools</span><div><div class="lbmodes" role="group" aria-label="Which spools">${modeBtn('new', `Not labeled yet <small>${unlabeled}</small>`)}${modeBtn('all', `All on the shelf <small>${shelf.length}</small>`)}${modeBtn('pick', `Choose… <small>${lbJob.picked.size}</small>`)}</div>
+        ${lbJob.mode === 'new' && never && unlabeled ? `<div class="lbfirst">The app has only just started keeping track of printed labels, so it doesn’t know yet which spools already have one. If your spools are already labeled, <button type="button" class="linkbtn" data-lb-markall>mark all ${unlabeled} as labeled</button>; from now on only new spools show up here.</div>` : ''}
+        ${lbJob.mode === 'pick' ? `<div class="lbpickbar"><input type="search" class="lbq" placeholder="Search: color, brand, type, #spool, location…" value="${esc(lbJob.q)}" data-lb-q aria-label="Search spools">
+          <select class="sel small" data-lb-sort aria-label="Sort the list"><option value="added" ${lbJob.sort === 'added' ? 'selected' : ''}>Newest added first</option><option value="id" ${lbJob.sort === 'id' ? 'selected' : ''}>Spool number</option><option value="color" ${lbJob.sort === 'color' ? 'selected' : ''}>Color</option></select>
+          <button type="button" class="btn small" data-lb-pickall>Tick all shown</button><button type="button" class="btn small" data-lb-picknone>Untick all</button><span class="muted" id="lbpickn"></span></div>
+          <div class="chips lbchips" id="lbchips"></div>
+          <div class="lbpick" id="lbpick"></div>
+          <div class="lbpickfoot muted">Ticked spools: <button type="button" class="linkbtn" data-lb-mark="yes">mark as labeled</button> · <button type="button" class="linkbtn" data-lb-mark="no">mark as not labeled</button> (without printing)</div>` : ''}</div>
       <span>Labels</span><select class="sel" data-lb-fmt>${LB.FORMATS.map(f => `<option value="${f.id}" ${f.id === fmt.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}${f.roll ? '' : `, ${LB.perPage(f)} per sheet`}</option>`).join('')}<option value="custom" ${fmt.custom ? 'selected' : ''}>Custom sheet: enter its measurements…</option></select>
       ${fmt.custom ? customLabelRow(fmt) : ''}
-      <span>Types</span><div class="lbtypes">${counts.map(([t, c]) => `<label class="${lbJob.types.has(t) ? 'on' : ''}"><input type="checkbox" data-lb-type="${esc(t)}" ${lbJob.types.has(t) ? 'checked' : ''}>${esc(t)} <small>${c}</small></label>`).join('')}</div>
+      <span>Types</span><div class="lbtypes">${counts.map(([t, c]) => `<label class="${lbJob.offTypes.has(t) ? '' : 'on'}"><input type="checkbox" data-lb-type="${esc(t)}" ${lbJob.offTypes.has(t) ? '' : 'checked'}>${esc(t)} <small>${c}</small></label>`).join('')}</div>
       ${fmt.roll ? '' : `<span>Start at</span><div>label <input type="number" class="lbnum" min="1" max="${LB.perPage(fmt)}" value="${lbJob.startAt}" data-lb-start> <span class="muted" style="font-size:13px">on the first sheet (to use up a partly used sheet: count across, then down)</span></div>`}
       <span>Line up</span><div>move <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.x}" data-lb-nx> mm right, <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.y}" data-lb-ny> mm down
         <label style="margin-left:12px;font-size:13.5px"><input type="checkbox" data-lb-outline ${lbJob.outline ? 'checked' : ''}> show label edges (test on plain paper)</label></div>
@@ -1256,7 +1342,9 @@ function renderLabelDlg() {
     w.style.width = pg.offsetWidth * k + 'px'; w.style.height = pg.offsetHeight * k + 'px';
   }
   LB.fitText(prev);
-  if (focus) box.querySelector(focus)?.focus();
+  renderPickList();
+  if ($('#lbpick')) $('#lbpick').scrollTop = pickScroll;
+  if (focus) { const el = box.querySelector(focus); el?.focus(); if (el && el.matches('[data-lb-q]')) el.setSelectionRange(el.value.length, el.value.length); }
 }
 // The custom sheet's measurements, from the sheet's template (its PDF or Word file lists them) or a ruler.
 function customLabelRow(fmt) {
@@ -1286,7 +1374,8 @@ $('#modal').addEventListener('change', e => {
     if ((k === 'w' || k === 'h') && c[k] < 0.4) c[k] = 0.4;
     state.settings.labelCustom = c; lbJob.startAt = 1; persist();
   }
-  else if (t.matches('[data-lb-type]')) t.checked ? lbJob.types.add(t.dataset.lbType) : lbJob.types.delete(t.dataset.lbType);
+  else if (t.matches('[data-lb-type]')) t.checked ? lbJob.offTypes.delete(t.dataset.lbType) : lbJob.offTypes.add(t.dataset.lbType);
+  else if (t.matches('[data-lb-pick]')) t.checked ? lbJob.picked.add(t.dataset.lbPick) : lbJob.picked.delete(t.dataset.lbPick);
   else if (t.matches('[data-lb-start]')) lbJob.startAt = Math.max(1, Math.min(LB.perPage(labelFormat()), Math.round(+t.value) || 1));
   else if (t.matches('[data-lb-nx],[data-lb-ny]')) {
     const v = Math.max(-10, Math.min(10, Math.round((+t.value || 0) * 2) / 2));
@@ -1295,15 +1384,59 @@ $('#modal').addEventListener('change', e => {
   else return;
   renderLabelDlg();
 });
+// the search, sort and color/type filters change the list only (the ticked spools stay ticked, the sheets don't change)
+$('#modal').addEventListener('input', e => {
+  if (!lbJob) return;
+  if (e.target.matches('#lbdlg [data-lb-q]')) { lbJob.q = e.target.value; renderPickList(); }
+  else if (e.target.matches('#lbdlg [data-lb-sort]')) { lbJob.sort = e.target.value; renderPickList(); }
+  else if (e.target.matches('#lbdlg [data-lb-ptype]')) { lbJob.ptype = e.target.value; renderPickList(); }
+});
+$('#modal').addEventListener('click', e => {
+  if (!lbJob || !e.target.closest('#lbdlg')) return;
+  const c = e.target.closest('[data-lb-fam],[data-lb-clearf]'); if (!c) return;
+  if (c.dataset.lbFam) { const x = c.dataset.lbFam; lbJob.fams = lbJob.fams.includes(x) ? lbJob.fams.filter(y => y !== x) : [...lbJob.fams, x]; }
+  else { lbJob.fams = []; lbJob.ptype = ''; }
+  renderPickList();
+});
+$('#modal').addEventListener('click', e => {
+  const t = e.target; if (!t.closest('#lbdlg') || !lbJob) return;
+  const b = t.closest('[data-lb-mode],[data-lb-markall],[data-lb-pickall],[data-lb-picknone],[data-lb-mark],[data-lb-done]');
+  if (!b) return;
+  if (b.dataset.lbMode) {
+    // "Choose" starts from what the other choice would print, so it's easy to add or leave out a few
+    if (b.dataset.lbMode === 'pick' && lbJob.mode !== 'pick' && !lbJob.picked.size) lbJob.picked = new Set(labelItems().map(i => i.id));
+    lbJob.mode = b.dataset.lbMode; lbJob.startAt = lbJob.startAt || 1;
+  } else if (b.matches('[data-lb-markall]')) {
+    const ids = spoolList().filter(s => IN_STOCK.has(s.status) && !s.labeled).map(s => s.id);
+    markLabeled(ids, true); lbJob.mode = 'all';
+    toast(`${ids.length} spool${ids.length === 1 ? '' : 's'} marked as labeled. New spools will show up under “Not labeled yet”.`, 5000);
+  } else if (b.matches('[data-lb-pickall]')) { for (const { s } of pickRows()) lbJob.picked.add(s.id); }
+  else if (b.matches('[data-lb-picknone]')) lbJob.picked.clear();
+  else if (b.dataset.lbMark) {
+    if (!lbJob.picked.size) return toast('Tick some spools first');
+    markLabeled([...lbJob.picked], b.dataset.lbMark === 'yes');
+    toast(`${lbJob.picked.size} spool${lbJob.picked.size === 1 ? '' : 's'} marked as ${b.dataset.lbMark === 'yes' ? 'labeled' : 'not labeled'}.`, 3000);
+  } else if (b.dataset.lbDone) {
+    const ids = lbJob.printed || []; lbJob.printed = null;
+    if (b.dataset.lbDone === 'yes') {
+      markLabeled(ids, true);
+      if (lbJob.mode === 'pick') for (const id of ids) lbJob.picked.delete(id);
+      toast(`${ids.length} spool${ids.length === 1 ? '' : 's'} marked as labeled.`, 3000);
+    }
+  }
+  renderLabelDlg();
+});
 $('#modal').addEventListener('click', e => {
   if (!e.target.closest('[data-lb-print]') || !lbJob) return;
-  const { fmt } = labelPages();
+  const { fmt, groups } = labelPages();
+  const printing = groups.flatMap(g => g.items.map(i => i.id));
   const pages = [...document.querySelectorAll('#lbprev .lb-page')].map(pg => { const c = pg.cloneNode(true); c.style.transform = ''; return c.outerHTML; });
   const area = $('#printArea');
   area.innerHTML = `<style>${LB.pageCss(fmt)}</style>${pages.join('')}`;
   area.querySelectorAll('.lb-empty').forEach(x => x.remove());
   document.body.classList.add('printing');
-  const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); };
+  // the print window can't tell the app whether the labels came out: ask afterwards
+  const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); if (lbJob) { lbJob.printed = printing; renderLabelDlg(); $('#lbdlg')?.scrollTo?.(0, 0); } };
   window.addEventListener('afterprint', done);
   setTimeout(() => window.print(), 50);
 });
@@ -1339,7 +1472,7 @@ $('#view-spools').addEventListener('click', e => {
   if (t.matches('[data-sel]')) { t.checked ? selected.add(t.dataset.sel) : selected.delete(t.dataset.sel); return render(); }
   if (t.matches('[data-selall]')) { document.querySelectorAll('[data-sel]').forEach(cb => t.checked ? selected.add(cb.dataset.sel) : selected.delete(cb.dataset.sel)); return render(); }
   const th = t.closest('[data-tsort]');
-  if (th) { if (ui.tsort === th.dataset.tsort) ui.tasc = !ui.tasc; else { ui.tsort = th.dataset.tsort; ui.tasc = true; } persistUI(); return render(); }
+  if (th) { if (ui.tsort === th.dataset.tsort) ui.tasc = !ui.tasc; else { ui.tsort = th.dataset.tsort; ui.tasc = !['added','bought','used'].includes(th.dataset.tsort); } persistUI(); return render(); }
   if (t.closest('[data-export-csv]')) return exportCSV();
   if (t.closest('[data-bulk-labels]')) return printLabels([...selected]);
   if (t.closest('[data-bulk-clear]')) { selected.clear(); return render(); }
@@ -1394,7 +1527,7 @@ $('#view-settings').addEventListener('click', e => {
   } else if (d.backup !== undefined) backup();
   else if (d.restore !== undefined) $('#importFile').click();
   else if (d.exportCsv !== undefined) exportCSV();
-  else if (d.labelsAll !== undefined) printLabels(Object.values(state.spools).filter(s => IN_STOCK.has(s.status)).map(s => s.id));
+  else if (d.labelsAll !== undefined) printLabels();
   else if (d.resetall !== undefined) {
     if (!d.armed) { t.dataset.armed = 1; t.textContent = 'This erases your changes. Click again to reset'; return; }
     backup(); state = blankState(); syncSources(); persist(); toast('Reset. A backup of the old data was downloaded'); render();

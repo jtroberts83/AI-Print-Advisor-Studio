@@ -92,3 +92,27 @@ test('a custom sheet takes the measurements, keeps them sane and picks a layout 
   assert.ok(bad.w > 0 && bad.h > 0 && bad.cols >= 1 && bad.rows <= 40);
   for (const f of [sq, rd]) assert.match(L.labelHtml(f, { id: '1', name: 'Red', type: 'PLA', brand: 'B', qr: 'data:,' }), /Red/);
 });
+
+test('which spools a print covers: not labeled yet, all on the shelf, or the ticked ones', () => {
+  const shelf = new Set(['new', 'opened']);
+  const sp = [
+    { id: '001', status: 'new', labeled: '2026-12-01T10:00:00Z' },
+    { id: '002', status: 'new' },
+    { id: '003', status: 'opened' },
+    { id: '004', status: 'empty' },
+  ];
+  const ids = (l) => l.map(s => s.id);
+  assert.deepStrictEqual(ids(L.spoolsFor('new', sp, { inStock: shelf })), ['002', '003']);
+  assert.deepStrictEqual(ids(L.spoolsFor('all', sp, { inStock: shelf })), ['001', '002', '003']);
+  assert.deepStrictEqual(ids(L.spoolsFor('pick', sp, { inStock: shelf, picked: ['004', '001'] })), ['001', '004']);
+  assert.deepStrictEqual(ids(L.spoolsFor('pick', sp, { inStock: shelf })), []);
+});
+
+test('the spool search matches every word, in any order and case', () => {
+  const t = '#012 012 Galaxy Black Bambu PLA Basic PLA Shelf A';
+  assert.ok(L.matches(t, 'black pla'));
+  assert.ok(L.matches(t, 'PLA   galaxy'));
+  assert.ok(L.matches(t, '#012'));
+  assert.ok(L.matches(t, ''));
+  assert.ok(!L.matches(t, 'black petg'));
+});

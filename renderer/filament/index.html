@@ -372,6 +372,30 @@ table.review .note{font-size:11.5px;color:var(--warn);margin-top:3px}
 .lbdlg .lbprev .lb-empty{background:repeating-linear-gradient(45deg,#f1f1f1 0 4px,#fff 0 8px);border-radius:4px}
 .lbdlg .lbtip{font-size:12.5px;color:var(--muted);margin:10px 0 0}
 .lbdlg .lbact{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.lbdlg .lbmodes{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.lbdlg .lbmodes button{border:0;background:var(--surface);color:var(--text);padding:6px 12px;font:inherit;font-size:13.5px;cursor:pointer}
+.lbdlg .lbmodes button + button{border-left:1px solid var(--border)}
+.lbdlg .lbmodes button.on{background:var(--accent);color:var(--accent-ink)}
+.lbdlg .lbmodes small{opacity:.75;margin-left:3px}
+.lbdlg .lbfirst{margin-top:8px;font-size:13px;color:var(--muted);max-width:640px}
+.lbdlg .linkbtn{border:0;background:none;padding:0;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer}
+.lbdlg .lbpickbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.lbdlg .lbq{flex:1 1 220px;min-width:0;padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:13.5px}
+.lbdlg .lbpick{margin-top:6px;max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.lbdlg .lbprow{display:flex;align-items:center;gap:8px;padding:5px 10px;font-size:13.5px;cursor:pointer;border-bottom:1px solid var(--border)}
+.lbdlg .lbprow:last-child{border-bottom:0}
+.lbdlg .lbprow.on{background:var(--surface-2)}
+.lbdlg .lbprow .dot{display:inline-block;flex:none;width:16px;height:16px;border-radius:50%;border:1px solid var(--border)}
+.lbdlg .lbopts > span.lbtop{align-self:start;padding-top:7px}
+.lbdlg .lbprow .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lbdlg .lbprow .sid{color:var(--muted);font-variant-numeric:tabular-nums}
+.lbdlg .lbstate{font-size:12px;color:var(--muted);white-space:nowrap}
+.lbdlg .lbstate.new{color:var(--warn);font-weight:600}
+.lbdlg .lbpickfoot{font-size:12.5px;margin-top:5px}
+.lbdlg .lbchips{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lbdlg .lbpickbar select,.lbdlg .lbchips select{width:auto;min-width:0;flex:0 0 auto}
+.lbdlg .lbask{margin:12px 0 0;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--surface-2);font-size:13.5px}
+.lbdlg .lbask .lbact2{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 
 @media (max-width:760px){
   .wrap{padding:0 12px}
@@ -432,6 +456,7 @@ table.review .note{font-size:11.5px;color:var(--warn);margin-top:3px}
           <option value="qty">Sort: Most spools</option>
           <option value="remaining">Sort: Least remaining</option>
           <option value="rating">Sort: Rating</option>
+          <option value="added">Sort: Newest added</option>
           <option value="date">Sort: Newest order</option>
         </select>
       </div>
