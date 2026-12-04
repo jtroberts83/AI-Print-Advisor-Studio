@@ -451,11 +451,13 @@ async function convertForPrinterRaw(buffer, project, slots, say = progress) {
   }
 }
 
-ipcMain.handle('prepare', async (_e, slots) => { await S.ready;
+ipcMain.handle('prepare', async (_e, arg) => { await S.ready;
   if (!S.original) throw new Error('Open a .3mf file first.');
-  // after a renumbering (e.g. file filaments 1, 3, 5 shown as T1, T2, T3), the choices come back in the new
-  // numbering; translate them to the file's own numbers before converting the original again
-  if (S.slotMap) {
+  // the window sends the choices in the file's own numbering ({ slots, numbering: 'file' }); a bare list is in the
+  // toolheads' numbering after a renumbering (e.g. file filaments 1, 3, 5 shown as T1, T2, T3), so it's
+  // translated to the file's own numbers before converting the original again
+  let slots = Array.isArray(arg) ? arg : (arg && Array.isArray(arg.slots) ? arg.slots : []);
+  if (Array.isArray(arg) && S.slotMap) {
     const inv = {};
     for (const [o, n] of Object.entries(S.slotMap)) if (!(n in inv)) inv[n] = +o;
     slots = slots.map(x => (inv[x.slot] ? { ...x, slot: inv[x.slot] } : x));

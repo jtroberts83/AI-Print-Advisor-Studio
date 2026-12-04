@@ -129,14 +129,15 @@ async function openFile(promise, restore = null, opts = {}) {
     // a new model starts with an empty "What is this part for?" (a restored session brings its own back below)
     if (!restore) $('purpose').value = '';
     if (!restore) { state.ifaceChoice = null; $('ifaceOpposite').checked = false; }
-    Object.assign(state, { file: info, result: null, objects: null, objPlan: null, compare: null, rotations: {}, checks: [], orientObj: null, assemblyChoice: null, blockersOn: false, remixApplied: false, swapUndo: null, filePic: null });
+    Object.assign(state, { file: info, result: null, objects: null, objPlan: null, compare: null, rotations: {}, checks: [], orientObj: null, assemblyChoice: null, blockersOn: false, remixApplied: false, swapUndo: null, filePic: null, slotMap: null, autoAddPrep: false, baseFilaments: [] });
     resetRemix(); swReset();
     state.slots = initialSlots(info.filaments);
     state.mixes = info.mixes || [];
     renderFileInfo();
     guideEvent('opened');   // the model is on screen: the guide moves on now, not after the slower preparing below
     if (restore) {
-      if (restore.slots && restore.slots.length) state.slots = restore.slots;
+      // (sessions from before 2.68.3 didn't say which numbering their toolheads were in)
+      if (restore.slots && restore.slots.length) { state.slots = restore.slots; state.slotMap = 'slotMap' in restore ? restore.slotMap : 'unknown'; }
       state.rotations = restore.rotations || {};
       if (restore.plateIndex) { state.plateIndex = restore.plateIndex; $('plateSelect').value = String(restore.plateIndex); }
       if (restore.slider != null) { $('slider').value = restore.slider; drawLayers(); }
@@ -184,7 +185,7 @@ function applyRowEdits(edits) {
 function sessionPayload() {
   const tab = (document.querySelector('[data-tab][aria-selected=true]') || {}).dataset?.tab || 'recs';
   return {
-    plateIndex: state.plateIndex, slots: state.slots, rotations: state.rotations, slider: Number($('slider').value), purpose: $('purpose').value,
+    plateIndex: state.plateIndex, slots: state.slots, slotMap: state.slotMap === 'unknown' ? null : state.slotMap, rotations: state.rotations, slider: Number($('slider').value), purpose: $('purpose').value,
     result: state.result, rowEdits: state.result ? rowEdits() : null,
     objects: state.objects ? { ...state.objects, results: state.objects.results.map((r, i) => (i === state.objects.cur ? { ...r, edits: rowEdits() } : r)) } : null,
     comparePicks: state.comparePicks ? [...state.comparePicks] : null,
@@ -1181,12 +1182,28 @@ async function prepare() {
   if (TH.editing) endToolheadEdit();
   $('prepStatus').textContent = state.info.available ? 'Preparing the project for your printer…' : '';
   try {
-    const r = await withBusy('prepare', state.info.available ? 'Preparing the project for your printer…' : 'Reading the project…', () => api.prepare(state.slots.map(s => ({ slot: s.slot, type: s.type, preset: s.preset, color: s.color }))));
+    // The toolheads on screen use the printer's numbering. When the file's filaments had to be renumbered to fit
+    // the toolheads (e.g. file 1, 3, 4, 5 → T1–T4), the conversion starts again from the original file each time,
+    // so the choices go back in the file's numbering and come back renumbered. state.slotMap says which numbering
+    // state.slots is in: null = the file's own (nothing renumbered yet), a map = the toolheads', 'unknown' = a
+    // session saved before 2.68.3 (always already in the toolheads' numbering, but the map wasn't kept).
+    const map = state.slotMap && state.slotMap !== 'unknown' ? state.slotMap : null;
+    const toFile = map ? Object.entries(map).reduce((o, [f, t]) => (o[t] ??= +f, o), {}) : {};
+    const sent = state.slots.map(s => ({ slot: toFile[s.slot] || s.slot, type: s.type, preset: s.preset, color: s.color }));
+    const r = await withBusy('prepare', state.info.available ? 'Preparing the project for your printer…' : 'Reading the project…', () => api.prepare({ slots: sent, numbering: 'file' }));
     const notes = [...r.notes];
     state.mixes = r.mixes || [];
+    state.baseFilaments = r.filaments || [];
+    if (r.slotMap && state.slotMap === 'unknown') {
+      // an older session: its toolheads were already renumbered, so keep them as they are and convert again with
+      // them in the file's numbering
+      state.slotMap = r.slotMap;
+      return prepare();
+    }
+    state.slotMap = r.slotMap || null;
     if (r.slotMap) {
       // filaments were renumbered to fit the toolheads (e.g. 1, 3, 5 → T1, T2, T3): move the choices along
-      const moved = state.slots.filter(x => r.slotMap[x.slot]).map(x => ({ ...x, slot: r.slotMap[x.slot] }));
+      const moved = state.slots.map((s, i) => [s, sent[i].slot]).filter(([, f]) => r.slotMap[f]).map(([s, f]) => ({ ...s, slot: r.slotMap[f] }));
       state.slots = moved.filter((x, i, a) => a.findIndex(y => y.slot === x.slot) === i).sort((a, b) => a.slot - b.slot);
       renderMaterials();
     }
@@ -1217,8 +1234,17 @@ async function loadPlate() {
   api.setAssembly({ assembly: $('fitTogether').checked, guess: state.assemblyGuess }).catch(() => {});
   let added = false;
   for (const e of a.totals.extrudersUsed) {
-    if (e <= MAX_FILAMENTS && !state.slots.find(s => s.slot === e)) { const type = state.slots[0]?.type || 'PETG'; state.slots.push({ slot: e, type, preset: matchPreset(type), color: DEFAULT_COLORS[(e - 1) % 4] }); added = true; }
+    if (e <= MAX_FILAMENTS && !state.slots.find(s => s.slot === e)) {
+      // the project's own filament on that toolhead (its color and material), else a stand-in
+      const f = (state.baseFilaments || []).find(x => x.slot === e);
+      const type = (f && TYPES.find(t => t.toLowerCase() === String(f.type).toLowerCase())) || state.slots[0]?.type || 'PETG';
+      const color = f && /^#[0-9a-f]{6}/i.test(f.color) ? f.color.slice(0, 7) : DEFAULT_COLORS[(e - 1) % 4];
+      state.slots.push({ slot: e, type, preset: matchPreset(type), color }); added = true;
+    }
   }
+  // a toolhead added here starts one more preparation; never a chain of them (each preparation is a full conversion)
+  if (added && state.autoAddPrep) added = false;
+  state.autoAddPrep = added;
   state.slots.sort((x, y) => x.slot - y.slot);
   renderMaterials();
   viewer.load(a.preview);

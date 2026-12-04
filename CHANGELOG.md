@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.68.3
+- Fixed a loop where a model whose filaments had to be renumbered for the toolheads (e.g. a 5-color Bambu file using
+  filaments 1, 3, 4 and 5 shown as T1–T4) kept showing “Preparing the project…” over and over after a restored
+  session or a toolhead change, and lost its colors on the way. The toolhead choices were renumbered a second time on
+  every preparation, which dropped one toolhead; the app then added it back in a default grey and prepared again.
+- A toolhead the app adds because the model uses it now gets the project's own color and material, not a stand-in.
+
 ## 2.68.2
 - The converted project is written once from the converter's own file instead of being read and rewritten in place
   (clears a code-scanning warning).
