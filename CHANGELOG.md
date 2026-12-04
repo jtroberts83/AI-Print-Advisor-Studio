@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.69.1
+- **🏷 Print labels** at the top of the Filament screen, next to + Add filament, with the number of spools that don't
+  have a label yet (it was only in Settings).
+
 ## 2.69.0
 Spool labels remember which spools have been labeled, so new filament doesn't mean reprinting every sheet.
 - **Print labels → Spools: Not labeled yet / All on the shelf / Choose…** "Not labeled yet" prints only the spools

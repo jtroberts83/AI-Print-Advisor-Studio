@@ -358,6 +358,10 @@ function render() {
   const stock = all.filter(s => IN_STOCK.has(s.status));
   const lowN = all.filter(s => lowLevel(s) > 0).length;
   const ordered = all.filter(s => s.status === 'ordered').length;
+  // spools without a printed label yet, on the Print labels button
+  const unlabeled = stock.filter(s => !s.labeled).length;
+  if ($('#labelsCount')) $('#labelsCount').textContent = unlabeled ? String(unlabeled) : '';
+  if ($('#labelsBtn')) $('#labelsBtn').title = `Print spool labels${unlabeled ? ` (${unlabeled} spool${unlabeled === 1 ? '' : 's'} not labeled yet)` : ''}: only the spools that don't have one yet, all of them, or the ones you pick`;
   $('#stats').innerHTML = `<span><b>${stock.length}</b> spools</span><span><b>${fmtKg(stock.reduce((t, s) => t + s.rem, 0))}</b> on hand</span>${ordered ? `<button class="btn small primary" data-ordall title="Mark the filament on order as arrived (Sealed, in stock), or remove cancelled orders">📦 ${ordered} on order · Mark arrived…</button>` : ''}`;
   document.querySelectorAll('#tabs a').forEach(a => {
     a.classList.toggle('on', a.dataset.view === ui.view);
@@ -1290,6 +1294,7 @@ function markLabeled(ids, on) {
     if (on) { s.labeled = nowISO(); logEv(s, 'label'); } else if (s.labeled) { delete s.labeled; logEv(s, 'unlabel'); }
   }
   persist();
+  render();   // the count on the Print labels button
 }
 function renderLabelDlg() {
   const box = $('#lbdlg'); if (!box || !lbJob) return;
@@ -2451,6 +2456,7 @@ document.addEventListener('paste', e => {
 });
 
 $('#addBtn').addEventListener('click', () => openForm());
+$('#labelsBtn')?.addEventListener('click', () => printLabels());
 $('#themeBtn').addEventListener('click', () => {
   const order = ['auto','light','dark']; state.settings.theme = order[(order.indexOf(state.settings.theme) + 1) % 3];
   persist(); render(); toast('Theme: ' + state.settings.theme);

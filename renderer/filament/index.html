@@ -112,6 +112,8 @@ main{padding:14px 0 60px}
 .card .swatch{position:absolute;left:10px;top:10px;width:26px;height:26px;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.2),0 1px 3px rgba(0,0,0,.25)}
 .card .badges{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
 .card .fav{position:absolute;left:10px;bottom:8px;color:#e0a100;font-size:13px;letter-spacing:-1px;text-shadow:0 0 2px #fff}
+.lbcount{margin-left:6px;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accent);color:var(--accent-ink)}
+.lbcount:empty{display:none}
 .badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;letter-spacing:.02em;white-space:nowrap}
 .badge.pla{background:#2b6cb0}.badge.petg{background:#2f855a}
 .badge.warn{background:#b7791f}.badge.crit{background:#c53030}
@@ -427,6 +429,7 @@ table.review .note{font-size:11.5px;color:var(--warn);margin-top:3px}
       <div class="spacer"></div>
       <button class="btn" id="shotBtn" title="Drop, paste or pick a screenshot of an order, receipt or product page">📷 From screenshot</button>
       <button class="btn" id="amzBtn" title="Read your Amazon order history (you sign in to Amazon in the app's own window) and add the filament you bought">🛒 From Amazon</button>
+      <button class="btn" id="labelsBtn" title="Print spool labels: only the spools that don't have one yet, all of them, or the ones you pick">🏷 Print labels<span class="lbcount" id="labelsCount"></span></button>
       <button class="btn primary" id="addBtn">+ Add filament</button>
       <button class="btn icon" id="themeBtn" title="Theme: auto / light / dark">◐</button>
     </div>
