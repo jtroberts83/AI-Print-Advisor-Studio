@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.68.2
+- The converted project is written once from the converter's own file instead of being read and rewritten in place
+  (clears a code-scanning warning).
+
 ## 2.68.1
 - Converted projects also keep the file's own colors when no toolhead colors are set (for example in a batch save).
 - A safer way of reading the converted file back (fixes a code-scanning warning).

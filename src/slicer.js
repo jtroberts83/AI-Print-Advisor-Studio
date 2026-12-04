@@ -339,7 +339,7 @@ class Slicer {
     if (!same) {
       const key = sha(cliBuffer, JSON.stringify(wanted), String(isU1), this.exe || '', target, 'v2');
       const dir = path.join(this.workDir, 'prepare', key);
-      const out = path.join(dir, 'base.3mf');
+      const out = path.join(dir, 'base.3mf'), raw = path.join(dir, 'converted.3mf');
       if (!fss.existsSync(out)) {
         await fs.mkdir(dir, { recursive: true });
         const input = path.join(dir, 'input.3mf');
@@ -361,8 +361,8 @@ class Slicer {
         }
         let r, lifts = null;
         for (let attempt = 0; attempt < 4; attempt++) {
-          r = await this.run([...args, '--outputdir', dir, '--export-3mf', 'base.3mf', input], dir, 5 * 60 * 1000);
-          if (fss.existsSync(out)) break;
+          r = await this.run([...args, '--outputdir', dir, '--export-3mf', 'converted.3mf', input], dir, 5 * 60 * 1000);
+          if (fss.existsSync(raw)) break;
           const ranges = parseRangeErrors(r.log);
           if (!ranges.length) {
             // it crashed reading the file: an object sitting partly below the bed does that; convert it lifted onto
@@ -383,14 +383,21 @@ class Slicer {
           notes.push(`Corrected ${fixes.map(describeFix).join('; ')}.`);
           await fs.writeFile(input, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
         }
-        // the converted file, read once (reading it is the check that the converter wrote it)
+        // the converter writes converted.3mf; the finished base.3mf is written from it once (through a temporary file)
         let converted = null;
-        try { converted = await fs.readFile(out); } catch {}
+        try { converted = await fs.readFile(raw); } catch {}
         if (!converted) throw this.failure(r, `Preparing the project for the ${M.short || 'printer'} failed`);
+        let back = 0;
         if (lifts && lifts.length) {
           const z = await JSZip.loadAsync(converted);
-          if (await putBack(z, lifts) === lifts.length) await fs.writeFile(out, await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
-          else notes.push(`${lifts.length === 1 ? 'One object sat' : `${lifts.length} objects sat`} partly below the bed (“sinking”), which ${this.label}'s converter can’t read, so ${lifts.length === 1 ? 'it was' : 'they were'} lifted onto the bed. Lower ${lifts.length === 1 ? 'it' : 'them'} again in Orca if the bottom should be cut flat.`);
+          back = await putBack(z, lifts);
+          if (back === lifts.length) converted = await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+        }
+        const tmp = path.join(dir, `base-${process.pid}-${Date.now()}.tmp`);
+        await fs.writeFile(tmp, converted);
+        await fs.rename(tmp, out);
+        if (lifts && lifts.length && back !== lifts.length) {
+          notes.push(`${lifts.length === 1 ? 'One object sat' : `${lifts.length} objects sat`} partly below the bed (“sinking”), which ${this.label}'s converter can’t read, so ${lifts.length === 1 ? 'it was' : 'they were'} lifted onto the bed. Lower ${lifts.length === 1 ? 'it' : 'them'} again in Orca if the bottom should be cut flat.`);
         }
       } else if (!isU1) notes.push(ps ? `Converted from ${ps.printer_settings_id || 'another printer'} to the ${M.model || target}.` : `Plain model: set up for the ${M.model || target}.`);
       buffer = await fs.readFile(out);
