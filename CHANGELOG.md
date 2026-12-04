@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.68.0
+Saved projects now stay as close to the original file as the U1 allows, so opening a model through the app is never
+worse than opening the original in Snapmaker Orca.
+- **The quality slider applies everywhere.** Convert & save as 3MF (no AI) and Open in Snapmaker Orca used to ignore it
+  unless recommendations were on screen. The saved project also names the U1 profile for its layer height (e.g.
+  “0.28mm Standard @Snapmaker U1 (0.4 nozzle)”) instead of always “0.20mm Standard”.
+- **Every changed setting is listed for Snapmaker Orca.** Orca only uses a project's own value for the settings the
+  project lists as changed from its profile; the lists are now worked out again on every save (process, each
+  filament, printer), including files with more or fewer filaments than they started with, where the lists had
+  ended up one entry short.
+- **The creator's settings survive conversion** from Bambu Studio and other printers: all of them (walls, infill,
+  top and bottom, seams, ironing, supports, brim, fuzzy skin, bridges…) instead of a short list. Bambu Studio's
+  option names are translated to Snapmaker Orca's, and settings naming a filament follow it to its new toolhead.
+  Speeds, accelerations, temperatures, fans, retraction and the prime tower still come from the U1's own profile,
+  and line widths only when the nozzle is the same size.
+- **Settings on single objects and parts survive conversion** (e.g. supports off on one object, its own infill,
+  per-object ironing or fuzzy skin). Snapmaker Orca's converter drops them; they're copied back onto the same objects.
+- **Colors are kept** when Snapmaker Orca's converter can't read a file and the app converts it itself (they became
+  the generic filament colors).
+- **Fewer files the converter can't read.** It crashed on objects sitting even slightly below the bed (Bambu's
+  “sinking”, used to flatten a bottom) and on the empty “cut” records Bambu Studio writes. Sunk objects are now lifted
+  for the conversion and put back at their depth afterwards, and empty cut records are left out, so these files
+  convert normally (keeping support and seam painting, modifiers, text, part names and settings) instead of being
+  rebuilt from the bare shapes. In tests, all 10 files that crashed or lost settings before now convert fully.
+
 ## 2.67.2
 - **Fixed: saved 3MFs could open in Snapmaker Orca with the prime tower turned off.** Converting a project for the
   U1 (or loading other filaments on its toolheads) goes through Snapmaker Orca's command line, which switched the prime

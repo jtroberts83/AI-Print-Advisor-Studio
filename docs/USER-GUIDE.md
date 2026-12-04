@@ -113,6 +113,8 @@ How a model sits on the bed changes everything. Parts printed over thin air (**o
 
 Under **What matters more?**, slide toward **Quality** (smoother surfaces, slower) or **Speed** (faster, visible lines). The middle is a good everyday choice.
 
+The slider applies wherever the app writes the model: **Convert & save as 3MF (no AI)**, **Open in Snapmaker Orca**, and the recommendations. Away from the middle it uses Snapmaker's own U1 profile for that layer height (Finest, Fine, Fast, Fastest), and the saved project names it (for example **0.28mm Standard @Snapmaker U1 (0.4 nozzle)**), so Snapmaker Orca shows the quality you chose. In the middle (**Balanced**) the model keeps the layer height and settings it came with.
+
 Optionally, tell the app **what the part is for** ("a toy for my kid", "holds weight", "display piece"). The advice takes it into account.
 
 If the parts snap or glue together, tick **These parts fit together** so the app keeps the designer's sizes exactly.

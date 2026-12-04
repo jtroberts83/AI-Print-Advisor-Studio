@@ -20,6 +20,7 @@ const { BY_KEY, CURATED, SCHEMA, validate } = require('./orca-settings');
 const { DEFAULT_MACHINE } = require('./profiles');
 const { getMachine } = require('./machine');
 const { keepTextInfoZip } = require('./textinfo');
+const { liftSunk, putBack } = require('./sink');
 
 // Creator settings worth carrying over when converting someone else's project to the U1.
 // Speeds, accelerations and temperatures are machine/material specific, so they come from the U1 profiles instead.
@@ -52,6 +53,103 @@ function restoreProcessSettings(out, intended) {
     out[k] = v;
   }
   return restored;
+}
+
+// The designer's own settings carried into a converted project: every process setting Snapmaker Orca knows except
+// the ones that belong to the printer (speeds, accelerations, temperatures, fans, retraction, G-code, the prime tower,
+// calibration values), which come from the U1's own preset. Line widths only when the nozzle is the same size.
+// Settings naming a filament (support, walls, infill) follow the filaments to their new toolheads.
+const MACHINE_KEY = /speed|accel|jerk|travel|retract|z_hop|wipe|gcode|temperature|fan|cooling|timelapse|thumbnail|exhaust|chamber|prime_tower|prime_volume|flush|purge|ooze|standby|arc_fitting|filename_format|post_process|exclude_object|nozzle|extruder|machine|printer|bed|plate|resonance|max_volumetric|pressure_advance|slow_down|scan_first_layer|elefant_foot|print_flow_ratio|^default_|_settings_id$|compatible|inherits|^version$|^notes$|^name$|^from$/;
+// option names Bambu Studio writes that Snapmaker Orca calls something else
+const ENUM_ALIASES = {
+  ensure_vertical_shell_thickness: { enabled: 'ensure_all', true: 'ensure_all', 1: 'ensure_all', partial: 'ensure_moderate', disabled: 'none', false: 'none', 0: 'none' },
+  internal_solid_infill_pattern: { 'zig-zag': 'rectilinear' }, top_surface_pattern: { 'zig-zag': 'rectilinear' },
+  bottom_surface_pattern: { 'zig-zag': 'rectilinear' }, ironing_pattern: { 'zig-zag': 'rectilinear' },
+  sparse_infill_pattern: { 'zig-zag': 'zigzag' }, support_ironing_pattern: { 'zig-zag': 'rectilinear' },
+};
+const ENUM_SHARED = { internal_solid_infill_pattern: 'top_surface_pattern', bottom_surface_pattern: 'top_surface_pattern' };
+function enumOk(k, v) {
+  const s = SCHEMA[k] && (SCHEMA[k].enum && SCHEMA[k].enum.length ? SCHEMA[k] : SCHEMA[ENUM_SHARED[k]]);
+  return !(s && Array.isArray(s.enum) && s.enum.length) || s.enum.includes(v);
+}
+// one designer setting as Snapmaker Orca writes it, or null when it belongs to the printer or isn't accepted
+function carryValue(k, v, { slotMap = null, sameNozzle = true, extruders = 4 } = {}) {
+  const meta = SCHEMA[k];
+  if (!meta || meta.scope !== 'process' || MACHINE_KEY.test(k)) return null;
+  if (/line_width/.test(k) && !sameNozzle) return null;
+  v = String(v);
+  if (v === '' || v === 'nil') return null;
+  if (/_filament$/.test(k)) {
+    const n = parseInt(v, 10);
+    if (!(n > 0)) return null;   // "the object's own filament": the printer preset's value stays
+    const to = slotMap ? slotMap[n] : n;
+    if (!to || to > extruders) return null;
+    v = String(to);
+  }
+  const alias = ENUM_ALIASES[k] && ENUM_ALIASES[k][v];
+  if (alias) v = alias;
+  return !enumOk(k, v) || validate(k, v) ? null : v;
+}
+function designerSettings(cps, base, opts = {}) {
+  const { vIdx = null } = opts;
+  const nVar = vIdx != null && Array.isArray(cps.print_extruder_variant) ? cps.print_extruder_variant.length : 0;
+  const out = [];
+  for (const k of Object.keys(cps)) {
+    const raw = cps[k];
+    const v = carryValue(k, Array.isArray(raw) && nVar > 1 && raw.length === nVar ? raw[vIdx] : first(raw), opts);
+    if (v == null || (k in base && sameValue(base[k], v))) continue;
+    out.push({ key: k, value: v });
+  }
+  return out;
+}
+
+// Settings the designer set on single objects and parts (right-click > Add settings in Orca). The command line's
+// conversion drops them all; they're copied back from the original onto the same objects (same id and name).
+const MS_META = /<metadata key="([^"]+)" value="([^"]*)"\s*\/>/g;
+function overridesOf(xml) {
+  const out = new Map();
+  for (const o of xml.matchAll(/<object id="([^"]+)">([\s\S]*?)<\/object>/g)) {
+    const [head] = o[2].split(/<part\b/);
+    const name = (/<metadata key="name" value="([^"]*)"/.exec(head) || [])[1] || '';
+    const parts = new Map();
+    for (const p of o[2].matchAll(/<part id="([^"]+)"[^>]*>([\s\S]*?)<\/part>/g)) parts.set(p[1], [...p[2].matchAll(MS_META)].map(m => [m[1], m[2]]));
+    out.set(o[1], { name, keys: [...head.matchAll(MS_META)].map(m => [m[1], m[2]]), parts });
+  }
+  return out;
+}
+function restoreObjectSettings(origXml, outXml, opts = {}) {
+  const orig = overridesOf(origXml);
+  let restored = 0;
+  const unxml = (v) => v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const xml = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const add = (block, have, list, indent) => {
+    const lines = [];
+    for (const [k, raw] of list) {
+      if (have.has(k)) continue;
+      const v = carryValue(k, unxml(raw), opts);
+      if (v == null) continue;
+      lines.push(`${indent}<metadata key="${k}" value="${xml(v)}"/>`);
+      have.add(k); restored++;
+    }
+    return lines;
+  };
+  const text = outXml.replace(/<object id="([^"]+)">([\s\S]*?)<\/object>/g, (all, id, body) => {
+    const o = orig.get(id);
+    const [head] = body.split(/<part\b/);
+    const name = (/<metadata key="name" value="([^"]*)"/.exec(head) || [])[1] || '';
+    if (!o || o.name !== name) return all;
+    let b = body;
+    const objLines = add(null, new Set([...head.matchAll(MS_META)].map(m => m[1])), o.keys, '    ');
+    if (objLines.length) b = b.replace(/(<metadata key="name" value="[^"]*"\s*\/>)/, (m) => `${m}\n${objLines.join('\n')}`);
+    b = b.replace(/(<part id="([^"]+)"[^>]*>)([\s\S]*?)(<\/part>)/g, (pall, open, pid, pbody, close) => {
+      const list = o.parts.get(pid);
+      if (!list || !list.length) return pall;
+      const lines = add(null, new Set([...pbody.matchAll(MS_META)].map(m => m[1])), list, '      ');
+      return lines.length ? `${open}\n${lines.join('\n')}${pbody}${close}` : pall;
+    });
+    return `<object id="${id}">${b}</object>`;
+  });
+  return { xml: text, restored };
 }
 
 const sha = (...parts) => { const h = crypto.createHash('sha1'); for (const p of parts) h.update(p); return h.digest('hex'); };
@@ -261,12 +359,24 @@ class Slicer {
         } else {
           notes.push('Swapped toolhead filaments to match your selection.');
         }
-        let r;
-        for (let attempt = 0; attempt < 3; attempt++) {
+        let r, lifts = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
           r = await this.run([...args, '--outputdir', dir, '--export-3mf', 'base.3mf', input], dir, 5 * 60 * 1000);
           if (fss.existsSync(out)) break;
           const ranges = parseRangeErrors(r.log);
-          if (!ranges.length) break;
+          if (!ranges.length) {
+            // it crashed reading the file: an object sitting partly below the bed does that; convert it lifted onto
+            // the bed, then put it back at its depth (src/sink.js)
+            if (!lifts && r.code !== 0) {
+              const zip = await JSZip.loadAsync(await fs.readFile(input));
+              lifts = await liftSunk(zip);
+              if (lifts.length) {
+                await fs.writeFile(input, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+                continue;
+              }
+            }
+            break;
+          }
           const zip = await JSZip.loadAsync(await fs.readFile(input));
           const fixes = await applyRangeErrors(zip, ranges);
           if (!fixes.length) break;
@@ -274,6 +384,11 @@ class Slicer {
           await fs.writeFile(input, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
         }
         if (!fss.existsSync(out)) throw this.failure(r, `Preparing the project for the ${M.short || 'printer'} failed`);
+        if (lifts && lifts.length) {
+          const z = await JSZip.loadAsync(await fs.readFile(out));
+          if (await putBack(z, lifts) === lifts.length) await fs.writeFile(out, await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+          else notes.push(`${lifts.length === 1 ? 'One object sat' : `${lifts.length} objects sat`} partly below the bed (“sinking”), which ${this.label}'s converter can’t read, so ${lifts.length === 1 ? 'it was' : 'they were'} lifted onto the bed. Lower ${lifts.length === 1 ? 'it' : 'them'} again in Orca if the bottom should be cut flat.`);
+        }
       } else if (!isU1) notes.push(ps ? `Converted from ${ps.printer_settings_id || 'another printer'} to the ${M.model || target}.` : `Plain model: set up for the ${M.model || target}.`);
       buffer = await fs.readFile(out);
       mode = isU1 ? 'filament-swap' : 'converted';
@@ -285,6 +400,18 @@ class Slicer {
     if (mode !== 'original') {
       const kept = await keepTextInfoZip(await JSZip.loadAsync(originalBuffer), zip, { orca: true });
       if (kept) notes.push(`Kept ${kept} text part${kept === 1 ? '' : 's'} editable as text (words, font and size).`);
+      // and the settings the designer gave single objects and parts
+      const origMs = (await JSZip.loadAsync(originalBuffer)).file('Metadata/model_settings.config');
+      const outMs = zip.file('Metadata/model_settings.config');
+      if (origMs && outMs) {
+        const srcNozzle = parseFloat(first((ps || opts.carryFrom || {}).nozzle_diameter)), dstNozzle = parseFloat(M.nozzle || 0.4);
+        const r = restoreObjectSettings(await origMs.async('string'), await outMs.async('string'), { slotMap, extruders: M.extruders || 4,
+          sameNozzle: !(srcNozzle && dstNozzle) || Math.abs(srcNozzle - dstNozzle) < 0.01 });
+        if (r.restored) {
+          zip.file('Metadata/model_settings.config', r.xml);
+          notes.push(`Kept ${r.restored} setting${r.restored === 1 ? '' : 's'} the creator gave single objects or parts (${this.label}'s converter leaves them out).`);
+        }
+      }
     }
     const legacy = await sanitizeZip(zip);
     if (legacy.length) notes.push(`Corrected ${legacy.length} out-of-range setting${legacy.length === 1 ? '' : 's'} from an older or different slicer, as ${this.label} does when opening the file: ${describeFixes(legacy)}.`);
@@ -302,17 +429,11 @@ class Slicer {
     const carried = [];
     const cps = ps || opts.carryFrom;
     if (mode === 'converted' && cps) {
-      const nVar = vIdx != null && Array.isArray(cps.print_extruder_variant) ? cps.print_extruder_variant.length : 0;
-      for (const k of PORTABLE) {
-        if (!(k in cps)) continue;
-        // per-variant lists: the value for the designer's nozzle
-        const raw = cps[k];
-        const v = String(Array.isArray(raw) && nVar > 1 && raw.length === nVar ? raw[vIdx] : first(raw));
-        if (validate(k, v) || String(first(base[k])) === v) continue;
-        carried.push({ key: k, value: v });
-      }
+      const srcNozzle = parseFloat(first(cps.nozzle_diameter)), dstNozzle = parseFloat(first(base.nozzle_diameter));
+      carried.push(...designerSettings(cps, base, { vIdx, slotMap, extruders: M.extruders || 4,
+        sameNozzle: !(srcNozzle && dstNozzle) || Math.abs(srcNozzle - dstNozzle) < 0.01 }));
       applyChanges(base, carried);
-      if (carried.length) notes.push(`Kept the creator's ${carried.length} quality/strength/support setting${carried.length === 1 ? '' : 's'}${vIdx != null ? ` (from their ${String(cps.print_extruder_variant[vIdx] || 'main nozzle').toLowerCase()} nozzle settings; this file uses a newer Bambu Studio format that’s converted separately)` : ''}.`);
+      if (carried.length) notes.push(`Kept the creator's ${carried.length} setting${carried.length === 1 ? '' : 's'} (walls, infill, top and bottom, supports, brim, seam, ironing and the rest; speeds, temperatures and other printer settings come from the ${M.short || 'printer'}'s own profile)${vIdx != null ? ` (from their ${String(cps.print_extruder_variant[vIdx] || 'main nozzle').toLowerCase()} nozzle settings; this file uses a newer Bambu Studio format that’s converted separately)` : ''}.`);
     }
     if (Array.isArray(base.filament_colour)) {
       for (const s of slots) if (s.color && s.slot <= base.filament_colour.length) base.filament_colour[s.slot - 1] = s.color.toUpperCase();
@@ -550,16 +671,21 @@ class Slicer {
     const carried = [];
     if (carryFrom) {
       const vIdx = variantIndex(carryFrom);
-      const nVar = vIdx != null && Array.isArray(carryFrom.print_extruder_variant) ? carryFrom.print_extruder_variant.length : 0;
-      for (const k of PORTABLE) {
-        if (!(k in carryFrom)) continue;
-        const raw = carryFrom[k];
-        const v = String(Array.isArray(raw) && nVar > 1 && raw.length === nVar ? raw[vIdx] : first(raw));
-        if (v === '' || v === 'nil') continue;
-        if (String(first(t[k])) === v) continue;
-        carried.push({ key: k, value: v });
-      }
+      const srcNozzle = parseFloat(first(carryFrom.nozzle_diameter)), dstNozzle = parseFloat(first(t.nozzle_diameter));
+      carried.push(...designerSettings(carryFrom, t, { vIdx, slotMap, extruders: M.extruders || 4,
+        sameNozzle: !(srcNozzle && dstNozzle) || Math.abs(srcNozzle - dstNozzle) < 0.01 }));
       if (carried.length) applyChanges(t, carried);
+    }
+    // the file's own colors, on the toolheads they moved to; then the colors you set for the toolheads
+    if (Array.isArray(t.filament_colour)) {
+      const src = carryFrom && Array.isArray(carryFrom.filament_colour) ? carryFrom.filament_colour : [];
+      const toNew = slotMap ? Object.fromEntries(Object.entries(slotMap).map(([o, n]) => [n, +o])) : null;
+      for (let i = 0; i < t.filament_colour.length; i++) {
+        const from = toNew ? toNew[i + 1] : i + 1;
+        const c = from && src[from - 1];
+        if (c && /^#[0-9a-f]{6}/i.test(c)) t.filament_colour[i] = c.slice(0, 7).toUpperCase();
+      }
+      for (const sl of slots) if (sl.color && sl.slot <= t.filament_colour.length) t.filament_colour[sl.slot - 1] = sl.color.toUpperCase();
     }
     // value repairs, then the plate types, written into the rebuilt file
     const zip = await JSZip.loadAsync(buf);
@@ -727,6 +853,15 @@ class Slicer {
 
   static async cliReady(buffer, project, { center = [135, 135], tag: appTag = ['Snapmaker_Orca-2.4.1', 'Snapmaker_Orca:3mfVersion'], template = null, filaments = null } = {}) {
     const zip = await JSZip.loadAsync(buffer);
+    // Bambu Studio writes a cut record for every object, even ones never cut ("cut 0, no connectors"); when it lists
+    // other objects than the model has, Snapmaker Orca's command line crashes reading the file. A record that says
+    // nothing is left out; one for really cut parts (kept together by their cut) stays.
+    const cut = zip.file('Metadata/cut_information.xml');
+    if (cut) {
+      const cx = await cut.async('string');
+      const ids = [...cx.matchAll(/<cut_id\b[^>]*>/g)].map(m => m[0]);
+      if (ids.every(t => /\bid="0"/.test(t) && /connectors_cnt="0"/.test(t))) zip.remove('Metadata/cut_information.xml');
+    }
     const ms = zip.file('Metadata/model_settings.config');
     const hasPlate = ms && /<plate>/.test(await ms.async('string'));
     if (!hasPlate) {
@@ -901,4 +1036,4 @@ function worldTris(item) {
   return out;
 }
 
-module.exports = { restoreProcessSettings, Slicer, PORTABLE, worldTris };
+module.exports = { restoreProcessSettings, designerSettings, restoreObjectSettings, Slicer, PORTABLE, worldTris };

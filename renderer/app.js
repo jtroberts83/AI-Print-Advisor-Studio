@@ -1634,7 +1634,7 @@ function fzChangeList() {
   return out;
 }
 async function fzRunSlice() {
-  const rec = state.result ? recChanges() : { changes: [], objectChanges: null };
+  const rec = await currentPlan();
   const mine = fzChangeList(), keys = new Set(mine.map(c => c.key));
   const changes = [...rec.changes.filter(c => !keys.has(c.key)), ...mine.map(({ key, value }) => ({ key, value }))];
   const key = fzSliceKey();
@@ -2178,7 +2178,8 @@ async function save3mf(variantId = null, opts = {}) {
     const def = variantId ? variantDef(variantId) : null;
     // "no AI": just the conversion and the automatic safety fixes, whatever recommendations are on screen
     const rec = !opts.noAI && !def ? recChanges() : null;
-    const changes = opts.noAI ? [] : def ? def.changes : rec.changes;
+    // "no AI": no recommendations, but the quality you chose on the slider still applies
+    const changes = opts.noAI ? await sliderChanges() : def ? def.changes : rec.changes;
     const objectChanges = opts.noAI ? null : def ? (def.objectChanges || null) : rec.objectChanges;
     if (!(await fitConfirm([...changes, ...Object.values(objectChanges || {}).flat()]))) return;
     const pic = await fileThumbs(!opts.quiet);
@@ -2561,7 +2562,7 @@ async function openInOrca(variantId) {
   if (!state.file) return;
   if (!state.info.available) { toast('Set the Snapmaker Orca location in Settings first.', 5000); openSettings(); return; }
   // the current plan (if any), or a sliced version from Compare
-  const def = variantId ? variantDef(variantId) : { id: 'current', name: state.result ? 'Recommended' : 'Current', ...(state.result ? recChanges() : { changes: [], objectChanges: null }), rotations: state.rotations };
+  const def = variantId ? variantDef(variantId) : { id: 'current', name: state.result ? 'Recommended' : 'Current', ...(await currentPlan()), rotations: state.rotations };
   if (!(await fitConfirm([...def.changes, ...Object.values(def.objectChanges || {}).flat()]))) return;
   try {
     const pic = await fileThumbs(false);
@@ -2663,6 +2664,19 @@ function objectPlan() {
   return { changes: list.map(s => ({ key: s.key, value: s.chosen, slot: s.slot })), objectChanges: Object.keys(objectChanges).length ? objectChanges : null, shared: list };
 }
 // what Save / Compare / Send / Open in Orca use for "the recommendations"
+// The quality slider's recipe for this file: the layer height and speeds of the printer's own preset for that
+// position (Balanced: none, the file's own). Asked fresh, so it's never one worked out for the previous file.
+async function sliderChanges() {
+  if (!state.file) return [];
+  try {
+    const r = await api.recipePreview(Number($('slider').value));
+    state.recipe = r;
+    return (r.changes || []).map(({ key, value }) => ({ key, value }));
+  } catch { return []; }
+}
+// what a save or Open in Snapmaker Orca writes when no Compare version is picked: the recommendations if there are
+// any (they already include the slider's recipe), otherwise the slider's recipe
+async function currentPlan() { return state.result ? recChanges() : { changes: await sliderChanges(), objectChanges: null }; }
 function recChanges() {
   if (state.objects) { const p = objectPlan(); return { changes: p.changes, objectChanges: p.objectChanges }; }
   return { changes: selectedChanges().map(c => ({ key: c.key, value: c.value, slot: c.slot })), objectChanges: null };

@@ -715,7 +715,27 @@ function finalize(changes, plateIndex, rotations, objectChanges = null) {
   fin.fitKept = kept;
   fin.objectChanges = Object.keys(perObject).length ? perObject : null;
   fin.wholeFile = wholeFile;
+  // the process preset named for the layer height the print ends up with ("0.28mm Standard" for 0.28 mm layers)
+  const named = presetForLayer(fin.changes);
+  if (named) fin.changes = [...fin.changes.filter(c => c.key !== 'print_settings_id'), named];
   return fin;
+}
+// The printer's own process preset for the final layer height, when the file's preset is for another one. Values the
+// file sets stay as they are (and are listed as changed from the preset when saved, see listChangedSettings).
+function presetForLayer(changes) {
+  if (!S.lib || !S.lib.available || !S.base) return null;
+  const one = (v) => (Array.isArray(v) ? v[0] : v);
+  const ps = S.base.settings || {};
+  const set = [...(changes || [])].reverse().find(c => c.key === 'layer_height' && !c.slot);
+  const layer = parseFloat(set ? set.value : one(ps.layer_height));
+  if (!(layer > 0)) return null;
+  const layerOf = (name) => { try { return parseFloat(one(S.lib.flatten('process', name).layer_height)); } catch { return NaN; } };
+  const cur = String(one(ps.print_settings_id) || '');
+  if (Math.abs(layerOf(cur) - layer) < 1e-6) return null;
+  let name = null;
+  try { name = S.lib.processForLayer(layer); } catch {}
+  if (!name || name === cur || Math.abs(layerOf(name) - layer) > 1e-6) return null;
+  return { key: 'print_settings_id', value: name };
 }
 
 // Several plates, or differently named parts anywhere in the file, mean a multi-piece model.
@@ -1355,6 +1375,49 @@ function gcodeNameFor(filePath) {
   return path.basename(filePath).replace(/\.3mf$/i, '').replace(/\s*\(advisor[^)]*\)\s*$/i, '')
     .replace(/\s+-\s+/g, ' ').replace(/[{}\[\]\\/:*?"<>|;]+/g, ' ').replace(/\s+/g, ' ').trim() || 'My Print';
 }
+// different_settings_to_system: [process, filament 1…n, printer], each the ';'-separated settings whose values differ
+// from the preset the project names (print_settings_id, filament_settings_id, printer_settings_id). Snapmaker Orca
+// uses the project's own value only for the settings listed. Each list is worked out again from the values the file
+// now has (names already listed stay listed); for a preset this PC doesn't have, every setting of that kind is listed.
+const PRESET_META = new Set(['name', 'inherits', 'from', 'instantiation', 'type', 'version', 'setting_id', 'filament_id', 'compatible_printers',
+  'compatible_printers_condition', 'compatible_prints', 'compatible_prints_condition', 'renamed_from', 'description', 'is_custom_defined',
+  'print_settings_id', 'filament_settings_id', 'printer_settings_id', 'inherits_group', 'different_settings_to_system']);
+function listChangedSettings(ps) {
+  if (!S.lib || !S.lib.available || !ps || typeof ps !== 'object') return;
+  const { SCHEMA } = require('./src/orca-settings');
+  const one = (v) => (Array.isArray(v) && v.length === 1 ? v[0] : v);
+  const same = (a, b) => {
+    a = one(a); b = one(b);
+    if (JSON.stringify(a) === JSON.stringify(b)) return true;
+    const n = (v) => (typeof v === 'string' && /^-?\d+(\.\d+)?%?$/.test(v.trim()) ? v.trim() : null);
+    const x = n(String(a)), y = n(String(b));
+    return x != null && y != null && x.endsWith('%') === y.endsWith('%') && parseFloat(x) === parseFloat(y);
+  };
+  const preset = (type, name) => { try { return name ? S.lib.flatten(type, String(name)) : null; } catch { return null; } };
+  // the settings of one preset that the project has different values for (idx: this filament's place in the lists)
+  const differs = (p, scope, idx = null) => {
+    const keys = [];
+    if (p) {
+      for (const [k, v] of Object.entries(p)) {
+        if (PRESET_META.has(k) || k.startsWith('__') || !(k in ps)) continue;
+        const mine = idx != null && Array.isArray(ps[k]) ? ps[k][Math.min(idx, ps[k].length - 1)] : ps[k];
+        if (!same(mine, idx != null && Array.isArray(v) ? v[0] : v)) keys.push(k);
+      }
+    } else {
+      for (const [k, s] of Object.entries(SCHEMA)) if (s.scope === scope && k in ps && !PRESET_META.has(k)) keys.push(k);
+    }
+    return keys;
+  };
+  const fil = Array.isArray(ps.filament_settings_id) ? ps.filament_settings_id : [];
+  const old = Array.isArray(ps.different_settings_to_system) ? ps.different_settings_to_system : [];
+  const was = (i) => String(old[i] || '').split(';').filter(Boolean);
+  const merge = (a, b) => [...new Set([...a, ...b])].sort().join(';');
+  const out = [merge(was(0), differs(preset('process', one(ps.print_settings_id)), 'process'))];
+  fil.forEach((n, i) => out.push(merge(old.length === fil.length + 2 ? was(i + 1) : [], differs(preset('filament', n), 'filament', i))));
+  out.push(merge(old.length ? was(old.length - 1) : [], differs(preset('machine', one(ps.printer_settings_id)), 'printer')));
+  ps.different_settings_to_system = out;
+}
+
 async function stampPrintName(buffer, filePath) {
   const name = gcodeNameFor(filePath);
   const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1364,9 +1427,10 @@ async function stampPrintName(buffer, filePath) {
   if (psf) {
     const ps = JSON.parse(await psf.async('string'));
     ps.filename_format = `${name}.gcode`;
-    // Snapmaker Orca keeps only the settings listed here (for the process: entry 0) and takes every other one from
-    // its own system profile, so an unlisted name was dropped and its default template used instead
-    // ({filament_type[initial_tool]}…, which can fail with "Non-integer index is not allowed").
+    // Snapmaker Orca keeps only the settings listed here and takes every other one from its own presets, so a
+    // changed setting that isn't listed is silently replaced when the file is opened (the quality slider's layer
+    // height, recommendations, the creator's settings kept through a conversion…). List every one that differs.
+    try { listChangedSettings(ps); } catch (e) { logLine('listing changed settings:', e.message); }
     const diff = ps.different_settings_to_system;
     if (Array.isArray(diff) && diff.length) {
       const keys = String(diff[0] || '').split(';').filter(Boolean);
