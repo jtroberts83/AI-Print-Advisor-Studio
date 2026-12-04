@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.68.1
+- Converted projects also keep the file's own colors when no toolhead colors are set (for example in a batch save).
+- A safer way of reading the converted file back (fixes a code-scanning warning).
+
 ## 2.68.0
 Saved projects now stay as close to the original file as the U1 allows, so opening a model through the app is never
 worse than opening the original in Snapmaker Orca.

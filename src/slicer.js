@@ -383,9 +383,12 @@ class Slicer {
           notes.push(`Corrected ${fixes.map(describeFix).join('; ')}.`);
           await fs.writeFile(input, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
         }
-        if (!fss.existsSync(out)) throw this.failure(r, `Preparing the project for the ${M.short || 'printer'} failed`);
+        // the converted file, read once (reading it is the check that the converter wrote it)
+        let converted = null;
+        try { converted = await fs.readFile(out); } catch {}
+        if (!converted) throw this.failure(r, `Preparing the project for the ${M.short || 'printer'} failed`);
         if (lifts && lifts.length) {
-          const z = await JSZip.loadAsync(await fs.readFile(out));
+          const z = await JSZip.loadAsync(converted);
           if (await putBack(z, lifts) === lifts.length) await fs.writeFile(out, await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
           else notes.push(`${lifts.length === 1 ? 'One object sat' : `${lifts.length} objects sat`} partly below the bed (“sinking”), which ${this.label}'s converter can’t read, so ${lifts.length === 1 ? 'it was' : 'they were'} lifted onto the bed. Lower ${lifts.length === 1 ? 'it' : 'them'} again in Orca if the bottom should be cut flat.`);
         }
@@ -436,6 +439,14 @@ class Slicer {
       if (carried.length) notes.push(`Kept the creator's ${carried.length} setting${carried.length === 1 ? '' : 's'} (walls, infill, top and bottom, supports, brim, seam, ironing and the rest; speeds, temperatures and other printer settings come from the ${M.short || 'printer'}'s own profile)${vIdx != null ? ` (from their ${String(cps.print_extruder_variant[vIdx] || 'main nozzle').toLowerCase()} nozzle settings; this file uses a newer Bambu Studio format that’s converted separately)` : ''}.`);
     }
     if (Array.isArray(base.filament_colour)) {
+      // the file's own colors on the toolheads they moved to (the converter writes the generic filaments' colors),
+      // then the colors set for the toolheads
+      const src = mode !== 'original' && cps && Array.isArray(cps.filament_colour) ? cps.filament_colour : [];
+      const toOld = slotMap ? Object.fromEntries(Object.entries(slotMap).map(([o, n]) => [n, +o])) : null;
+      for (let i = 0; i < base.filament_colour.length && src.length; i++) {
+        const from = toOld ? toOld[i + 1] : i + 1, c = from && src[from - 1];
+        if (c && /^#[0-9a-f]{6}/i.test(c)) base.filament_colour[i] = c.slice(0, 7).toUpperCase();
+      }
       for (const s of slots) if (s.color && s.slot <= base.filament_colour.length) base.filament_colour[s.slot - 1] = s.color.toUpperCase();
     }
     zip.file('Metadata/project_settings.config', JSON.stringify(base, null, 4));
