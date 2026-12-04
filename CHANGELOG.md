@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.67.2
+- **Fixed: saved 3MFs could open in Snapmaker Orca with the prime tower turned off.** Converting a project for the
+  U1 (or loading other filaments on its toolheads) goes through Snapmaker Orca's command line, which switched the prime
+  tower off on its own in most projects, even when the file and the U1 profile both had it on. The app now checks
+  everything the converter writes against what it was given (the file's own settings, or the U1's process preset) and
+  puts back any process setting it changed by itself. In tests on real past conversions, the prime tower was the only
+  one.
+- **Prime tower warning when saving:** if a plate prints two or more colors (painted colors and color mixes count) and
+  the file has the prime tower off, the app asks before saving: turn it on, or keep it off. Plates that print one color
+  each don't need it, and Snapmaker Orca only builds the tower on plates that print more than one color, so turning it
+  on never affects them. Batch saves note it instead of asking.
+
 ## 2.67.1
 - **Fixed: the app could sit on the splash screen for up to a minute after an update.** A few of your own Snapmaker
   Orca filament presets can be based on a preset that newer Snapmaker Orca no longer has, or on another brand's

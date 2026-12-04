@@ -2183,7 +2183,7 @@ async function save3mf(variantId = null, opts = {}) {
     if (!(await fitConfirm([...changes, ...Object.values(objectChanges || {}).flat()]))) return;
     const pic = await fileThumbs(!opts.quiet);
     if (!pic) return;
-    const out = await api.save3mf({ changes, objectChanges, rotations: def ? (def.rotations || state.rotations) : state.rotations, slider: Number($('slider').value), purpose: $('purpose').value.trim(), plateIndex: state.plateIndex, variantName: def ? def.name : (opts.name || null), ...pic });
+    const out = await api.save3mf({ changes, objectChanges, rotations: def ? (def.rotations || state.rotations) : state.rotations, slider: Number($('slider').value), purpose: $('purpose').value.trim(), plateIndex: state.plateIndex, variantName: def ? def.name : (opts.name || null), quiet: !!opts.quiet, ...pic });
     if (out) {
       const n = out.fixes.length + out.corrections.length;
       if (opts.quiet) return out;

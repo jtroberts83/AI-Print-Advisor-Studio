@@ -11,7 +11,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const path = require('path');
 const fs = require('fs/promises');
-const { load3mf, analyzePlate, settingsSummary, buildPresets, applyChanges, plateMembership, compose, setBuildTransforms } = require('./src/threemf');
+const { load3mf, analyzePlate, settingsSummary, buildPresets, applyChanges, plateMembership, compose, setBuildTransforms, plateFilaments } = require('./src/threemf');
 const { expand: expandMix, parseMixes, blendHex, addMix, assignFilament } = require('./src/mixed');
 const { getMachine, setMachine } = require('./src/machine');
 const { analyzeWithClaude, buildRows, buildSystemPrompt, buildUserContent } = require('./src/claude');
@@ -1087,7 +1087,7 @@ async function gcodeSettings(file) {
   } catch { return null; }
 }
 
-ipcMain.handle('save-3mf', async (_e, { changes, objectChanges, rotations, slider, purpose, plateIndex, variantName, thumbs, thumbPlate }) => { await S.ready;
+ipcMain.handle('save-3mf', async (_e, { changes, objectChanges, rotations, slider, purpose, plateIndex, variantName, thumbs, thumbPlate, quiet }) => { await S.ready;
   if (S.base) assertRightPrinter();
   if (!S.base) throw new Error('Open a .3mf file first.');
   // A plain model with no slicer available: wrap it as a U1 project from the bundled template instead of refusing.
@@ -1100,9 +1100,20 @@ ipcMain.handle('save-3mf', async (_e, { changes, objectChanges, rotations, slide
   // the file name says which version it is and when (advisorStamp): "(advisor - <date time>)", "(advisor - Fast - <date time>)"
   const label = variantName && !/^(recommended|current|original)$/i.test(variantName) ? String(variantName).replace(/\s*(\+.*|recipe)$/i, '').replace(/^Reoriented:\s*/i, '').replace(/[\\/:*?"<>|()]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
   const def = path.join(path.dirname(S.filePath), `${printName()}${advisorStamp(label)}.3mf`);
+  const fin = finalize(changes, plateIndex, rotations, objectChanges);
+  // a plate that prints 2+ colors with the prime tower off: the file's choice is kept unless you turn it on here
+  const tower = primeTowerCheck(fin.changes);
+  if (tower) {
+    if (quiet) extra.push(tower.note);
+    else {
+      const a = await dialog.showMessageBox(win, { type: 'warning', title: 'Prime tower is off', message: tower.message, detail: tower.detail,
+        buttons: ['Turn it on and save', 'Save with it off', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
+      if (a.response === 2) return null;
+      if (a.response === 0) { fin.changes = [...fin.changes.filter(c => c.key !== 'enable_prime_tower'), { key: 'enable_prime_tower', value: '1' }]; extra.push('Turned the prime tower on (a plate prints more than one color).'); }
+    }
+  }
   const r = await dialog.showSaveDialog(win, { title: variantName ? `Save “${variantName}” as a 3MF project` : 'Save as a 3MF project', defaultPath: def, filters: [{ name: '3MF project', extensions: ['3mf'] }] });
   if (r.canceled || !r.filePath) return null;
-  const fin = finalize(changes, plateIndex, rotations, objectChanges);
   const built = await Slicer.buildVariantDetailed(baseBuffer, { changes: fin.changes, objectChanges: fin.objectChanges, rotations: rotations || {}, project: baseBuffer === S.base.buffer ? S.base.project : null });
   built.buffer = await addPackageThumbnails(built.buffer, thumbs, plateIndex || 1, !!thumbPlate).catch(() => built.buffer);
   built.buffer = await stampPrintName(built.buffer, r.filePath).catch(() => built.buffer);
@@ -1111,6 +1122,26 @@ ipcMain.handle('save-3mf', async (_e, { changes, objectChanges, rotations, slide
   return { path: r.filePath, fixes: fin.fixes, corrections: [...extra, ...built.corrections], perObject: fin.objectChanges ? Object.keys(fin.objectChanges).length : 0,
     wholeFile: fin.objectChanges ? fin.wholeFile.map(c => ({ key: c.key, label: BY_KEY[c.key] ? BY_KEY[c.key].label : c.key, value: c.value, slot: c.slot || 0 })) : [] };
 });
+
+// The prime tower is a project-wide setting, and Snapmaker Orca builds it only on plates that print more than one
+// filament. So a project whose plates each print one color is fine with it off; a plate with two or more colors needs
+// it, or every color change wipes the old color onto the print. null when there's nothing to say.
+function primeTowerCheck(changes) {
+  if (!S.base || getMachine().multiMaterial !== 'toolheads') return null;
+  const set = [...(changes || [])].reverse().find(c => c.key === 'enable_prime_tower' && !c.slot);
+  const on = String(set ? set.value : [].concat(S.base.settings.enable_prime_tower)[0]) === '1';
+  if (on) return null;
+  const multi = plateFilaments(S.base.project).filter(p => p.slots.length > 1);
+  if (!multi.length) return null;
+  const many = (S.base.project.plates || []).length > 1;
+  const which = multi.map(p => `${many ? `plate ${p.index}${p.name ? ` (${p.name})` : ''}` : 'the plate'}: ${p.slots.map(n => `T${n}`).join(' + ')}`);
+  const list = which.length > 4 ? `${which.slice(0, 4).join('; ')} and ${which.length - 4} more` : which.join('; ');
+  return {
+    message: `${multi.length === 1 ? (many ? `Plate ${multi[0].index} prints` : 'This print uses') : `${multi.length} plates print`} more than one color, but the prime tower is off in this file.`,
+    detail: `${list[0].toUpperCase()}${list.slice(1)}.\n\nWithout the prime tower, each toolhead change starts printing on the model straight away, so leftover color can smear into it. Snapmaker Orca builds the tower only on plates that print more than one color, so turning it on doesn't change one-color plates.`,
+    note: `The prime tower is off in this file, but ${list} print${multi.length === 1 && !many ? 's' : ''} more than one color. Turn it on in Snapmaker Orca (Process > Multimaterial > Prime tower) unless you left it off on purpose.`,
+  };
+}
 
 ipcMain.handle('save-gcode', async (_e, { variantId, name, plateIndex }) => { await S.ready;
   const s = (plateIndex && S.projectSlices && S.projectSlices[variantId] && S.projectSlices[variantId][plateIndex]) || S.lastSlices[variantId];

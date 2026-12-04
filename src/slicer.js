@@ -16,7 +16,7 @@ const { ensureThumbnails } = require('./thumbs');
 const { setObjectSettings, releaseLayerHeights } = require('./perobject');
 const { sanitizeZip, describe: describeFixes, parseRangeErrors, applyRangeErrors, describeFix } = require('./sanitize');
 const U1_TEMPLATE = require('./u1-template-settings.json');
-const { BY_KEY, CURATED, validate } = require('./orca-settings');
+const { BY_KEY, CURATED, SCHEMA, validate } = require('./orca-settings');
 const { DEFAULT_MACHINE } = require('./profiles');
 const { getMachine } = require('./machine');
 const { keepTextInfoZip } = require('./textinfo');
@@ -26,6 +26,33 @@ const { keepTextInfoZip } = require('./textinfo');
 const PORTABLE = Object.entries(CURATED)
   .filter(([k, c]) => ['Quality', 'Strength', 'Support', 'Adhesion'].includes(c[1]) && !/line_width/.test(k) && !/filament$/.test(k))
   .map(([k]) => k);
+
+// Snapmaker Orca's command line changes some settings by its own rules while it converts or swaps filaments: it
+// turned the prime tower off in most multi-color projects (it doesn't count painted colors), so the saved 3MF opened
+// with the prime tower off. What it writes is checked against what it was given, and every process setting it changed
+// on its own is put back. Settings it doesn't know (left out of its file) and values it would refuse are left alone.
+const sameValue = (a, b) => {
+  const one = (v) => (Array.isArray(v) && v.length === 1 ? v[0] : v);
+  const x = one(a), y = one(b);
+  if (JSON.stringify(x) === JSON.stringify(y)) return true;
+  const num = (v) => (typeof v === 'string' && /^-?\d+(\.\d+)?%?$/.test(v.trim()) ? v.trim() : null);
+  const nx = num(String(x)), ny = num(String(y));
+  return nx != null && ny != null && nx.endsWith('%') === ny.endsWith('%') && parseFloat(nx) === parseFloat(ny);
+};
+function restoreProcessSettings(out, intended) {
+  const restored = [];
+  if (!out || !intended) return restored;
+  for (const [k, s] of Object.entries(SCHEMA)) {
+    if (s.scope !== 'process' || !(k in out) || !(k in intended)) continue;
+    const want = intended[k];
+    if (want == null || sameValue(out[k], want)) continue;
+    const v = Array.isArray(want) ? want : (Array.isArray(out[k]) ? [String(want)] : String(want));
+    if (validate(k, String(Array.isArray(v) ? v[0] : v))) continue;   // a value the slicer would refuse
+    restored.push({ key: k, from: out[k], to: v });
+    out[k] = v;
+  }
+  return restored;
+}
 
 const sha = (...parts) => { const h = crypto.createHash('sha1'); for (const p of parts) h.update(p); return h.digest('hex'); };
 const first = (v, i = 0) => (Array.isArray(v) ? v[Math.min(i, v.length - 1)] : v);
@@ -209,6 +236,8 @@ class Slicer {
 
     let buffer = originalBuffer;
     let mode = 'original';
+    // the printer's process preset a conversion starts from (a filament swap keeps the file's own settings)
+    const procName = isU1 ? null : this.lib.processForLayer((ps && ps.layer_height ? +first(ps.layer_height) : 0.2) || 0.2);
     if (!same) {
       const key = sha(cliBuffer, JSON.stringify(wanted), String(isU1), this.exe || '', target, 'v2');
       const dir = path.join(this.workDir, 'prepare', key);
@@ -223,8 +252,6 @@ class Slicer {
         for (let i = 0; i < wanted.length; i++) filPaths.push(await this.writeJson(dir, `filament${i + 1}.json`, this.lib.flatten('filament', wanted[i])));
         const args = [...this.allowNewer(), '--load-filaments', filPaths.join(';')];
         if (!isU1) {
-          const layer = ps && ps.layer_height ? +first(ps.layer_height) : 0.2;
-          const procName = this.lib.processForLayer(layer || 0.2);
           const proc = this.lib.flatten('process', procName);
           delete proc.wipe_tower_filament; // crashes the CLI when loaded from a settings file
           const m = await this.writeJson(dir, 'machine.json', this.lib.flatten('machine', target));
@@ -262,6 +289,16 @@ class Slicer {
     const legacy = await sanitizeZip(zip);
     if (legacy.length) notes.push(`Corrected ${legacy.length} out-of-range setting${legacy.length === 1 ? '' : 's'} from an older or different slicer, as ${this.label} does when opening the file: ${describeFixes(legacy)}.`);
     const base = JSON.parse(await zip.file('Metadata/project_settings.config').async('string'));
+    if (mode !== 'original') {
+      let intended = ps;
+      if (mode === 'converted') { try { intended = this.lib.flatten('process', procName); } catch { intended = null; } }
+      const restored = restoreProcessSettings(base, intended);
+      if (restored.length) {
+        const label = (k) => (BY_KEY[k] && BY_KEY[k].label) || (SCHEMA[k] && (SCHEMA[k].full_label || SCHEMA[k].label)) || k;
+        const tower = restored.find(r => r.key === 'enable_prime_tower');
+        notes.push(`${this.label}'s converter changed ${restored.length} setting${restored.length === 1 ? '' : 's'} on its own; put back as ${mode === 'converted' ? `in “${procName}”` : 'in your file'}: ${restored.map(r => label(r.key)).join(', ')}.${tower ? ` (The prime tower is ${String([].concat(tower.to)[0]) === '1' ? 'on' : 'off'} again.)` : ''}`);
+      }
+    }
     const carried = [];
     const cps = ps || opts.carryFrom;
     if (mode === 'converted' && cps) {
@@ -864,4 +901,4 @@ function worldTris(item) {
   return out;
 }
 
-module.exports = { Slicer, PORTABLE, worldTris };
+module.exports = { restoreProcessSettings, Slicer, PORTABLE, worldTris };

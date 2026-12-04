@@ -822,4 +822,23 @@ function buildPresets(project, changes, baseName) {
 }
 function safeName(s) { return s.replace(/[\\/:*?"<>|@]+/g, '_').replace(/\s+/g, ' ').trim(); }
 
-module.exports = { clusterTris, plateMembership, load3mf, analyzePlate, settingsSummary, writeModified, buildPresets, applyChanges, compose, parseTransform, setBuildTransforms, rotationAbout, parseModelBytes, BIG_MODEL_BYTES };
+// The filaments each plate prints: the objects' and parts' own filaments, painted colors, and color mixes as the real
+// filaments in their recipe. [{ index, name, slots: [1, 3] }]. Modifier parts don't print, so they don't count.
+function plateFilaments(project) {
+  const byId = new Map();
+  for (const it of project.items || []) {
+    const normal = (it.parts || []).filter(p => !p.subtype || p.subtype === 'normal_part');
+    // the object's own filament prints wherever a part doesn't set its own
+    const own = !normal.length || normal.some(p => !p.extruder) ? [it.extruder || 1] : [];
+    const list = byId.get(it.objectId) || new Set();
+    for (const n of [...own, ...normal.map(p => p.extruder || 0), ...(it.paintStates || [])]) if (n > 0) expandMix(n, project.mixes).forEach(e => list.add(e));
+    byId.set(it.objectId, list);
+  }
+  return (project.plates || []).map(pl => {
+    const slots = new Set();
+    for (const id of pl.objectIds || []) for (const e of byId.get(id) || []) slots.add(e);
+    return { index: pl.index, name: pl.name || '', slots: [...slots].sort((a, b) => a - b) };
+  });
+}
+
+module.exports = { plateFilaments, clusterTris, plateMembership, load3mf, analyzePlate, settingsSummary, writeModified, buildPresets, applyChanges, compose, parseTransform, setBuildTransforms, rotationAbout, parseModelBytes, BIG_MODEL_BYTES };
