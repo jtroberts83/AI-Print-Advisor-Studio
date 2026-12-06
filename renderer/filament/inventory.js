@@ -1330,9 +1330,18 @@ function labelItems() {
 // 2 in and 2½ in square labels (2.71; 2 in since 2.72): the QR code goes in the bottom-right corner, on shelf labels too (it opens the filament),
 // and can be turned off in the Print labels window
 const labelQrOn = () => state.settings.labelQr !== false;
+// rectangular labels can be turned a quarter turn (2.73): remembered per label format
+const labelRotKey = fmt => fmt.custom ? 'custom' : fmt.id;
+const fmtIn = v => {   // inches as on the box: 2⅝, 1⅓, 0.9
+  const n = Math.floor(v + 0.005), f = v - n;
+  const fr = [[0, ''], [1 / 8, '⅛'], [1 / 4, '¼'], [1 / 3, '⅓'], [3 / 8, '⅜'], [1 / 2, '½'], [5 / 8, '⅝'], [2 / 3, '⅔'], [3 / 4, '¾'], [7 / 8, '⅞']].find(([x]) => Math.abs(f - x) < 0.01);
+  return fr ? `${n || (fr[1] ? '' : '0')}${fr[1]}` : String(+v.toFixed(2));
+};
+const labelRotated = fmt =>!!(state.settings.labelRotate || {})[labelRotKey(fmt)];
 function labelPages() {
   let fmt = labelFormat();
-  if (LB.cornerQrFits(fmt)) fmt = { ...fmt, corner: true, qr: labelQrOn() };
+  if (LB.canRotate(fmt) && labelRotated(fmt)) fmt = { ...fmt, rotate: true, qrOpt: true, qr: fmt.qr && labelQrOn() };
+  else if (LB.cornerQrFits(fmt)) fmt = { ...fmt, corner: true, qrOpt: true, qr: labelQrOn() };
   const items = labelItems();
   const groups = LB.groupByType(items.filter(i => !lbJob.offTypes.has(i.type || 'Other')));
   return { fmt, items, groups, pages: LB.paginate(fmt, groups, lbJob.startAt) };
@@ -1394,7 +1403,7 @@ function renderLabelDlg() {
   const n = groups.reduce((t, g) => t + g.items.length, 0);
   const qrOn = !!BOOT.linkBase;
   // QR codes are made once per spool, only when this format has room for one
-  if (fmt.qr && qrOn) for (const it of items) if (it.qr === undefined && (!it.shelf || fmt.corner)) it.qr = labelQrUrl(it.shelf ? `f/${it.fid}` : `s/${it.id}`);
+  if (fmt.qr && qrOn) for (const it of items) if (it.qr === undefined && (!it.shelf || fmt.qrOpt)) it.qr = labelQrUrl(it.shelf ? `f/${it.fid}` : `s/${it.id}`);
   const sheetsOf = (t) => pages.filter(p => p.type === t).length;
   const shelf = spoolList().filter(s => IN_STOCK.has(s.status));
   const perFil = lbJob.per === 'filament';
@@ -1430,12 +1439,13 @@ function renderLabelDlg() {
       <span>Labels</span><select class="sel" data-lb-fmt>${LB.FORMATS.map(f => `<option value="${f.id}" ${f.id === fmt.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}${f.roll ? '' : `, ${LB.perPage(f)} per sheet`}</option>`).join('')}<option value="custom" ${fmt.custom ? 'selected' : ''}>Custom sheet: enter its measurements…</option></select>
       ${fmt.custom ? customLabelRow(fmt) : ''}
       <span>Types</span><div class="lbtypes">${counts.map(([t, c]) => `<label class="${lbJob.offTypes.has(t) ? '' : 'on'}"><input type="checkbox" data-lb-type="${esc(t)}" ${lbJob.offTypes.has(t) ? '' : 'checked'}>${esc(t)} <small>${c}</small></label>`).join('')}</div>
-      ${fmt.corner ? `<span>QR code</span><div><label style="font-size:13.5px"><input type="checkbox" data-lb-qr ${labelQrOn() ? 'checked' : ''}> in the bottom-right corner: scanning it opens the ${perFil ? 'filament (its spools, temperatures)' : 'spool'} on your phone</label></div>` : ''}
+      ${LB.canRotate(fmt) ? `<span>Turn</span><div><label style="font-size:13.5px"><input type="checkbox" data-lb-rot ${fmt.rotate ? 'checked' : ''}> stand the labels on end: ${fmtIn(fmt.w)} × ${fmtIn(fmt.h)} in labels become ${fmtIn(fmt.h)} in wide × ${fmtIn(fmt.w)} in tall</label></div>` : ''}
+      ${fmt.qrOpt ? `<span>QR code</span><div><label style="font-size:13.5px"><input type="checkbox" data-lb-qr ${labelQrOn() ? 'checked' : ''}> ${fmt.corner ? 'in the bottom-right corner' : 'next to the swatch'}: scanning it opens the ${perFil ? 'filament (its spools, temperatures)' : 'spool'} on your phone</label></div>` : ''}
       ${fmt.roll ? '' : `<span>Start at</span><div>label <input type="number" class="lbnum" min="1" max="${LB.perPage(fmt)}" value="${lbJob.startAt}" data-lb-start> <span class="muted" style="font-size:13px">on the first sheet (to use up a partly used sheet: count across, then down)</span></div>`}
       <span>Line up</span><div>move <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.x}" data-lb-nx> mm right, <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.y}" data-lb-ny> mm down
         <label style="margin-left:12px;font-size:13.5px"><input type="checkbox" data-lb-outline ${lbJob.outline ? 'checked' : ''}> show label edges (test on plain paper)</label></div>
     </div>
-    <div class="lbsum">${sum}${fmt.qr && !qrOn && (!perFil || fmt.corner) ? ' <span class="muted">QR codes appear when Settings → Phone access is on.</span>' : ''}${!fmt.qr && !fmt.corner ? ' <span class="muted">No QR code: these labels are too small.</span>' : ''}</div>
+    <div class="lbsum">${sum}${fmt.qr && !qrOn && (!perFil || fmt.qrOpt) ? ' <span class="muted">QR codes appear when Settings → Phone access is on.</span>' : ''}${!fmt.qr && !fmt.qrOpt ? ' <span class="muted">No QR code: these labels are too small.</span>' : ''}</div>
     <div class="lbprev" id="lbprev">${pages.map(p => `<div class="lbpw">${LB.pageHtml(fmt, p, { nudge, outline: lbJob.outline })}</div>`).join('') || '<p class="muted">Nothing to print.</p>'}</div>
     <p class="lbtip">In the print window choose <b>Scale: 100% / Actual size</b> (not “Fit to page”) and <b>Margins: None/Default</b>. First time with a new sheet? Print one page on plain paper with “show label edges”, hold it over a label sheet against a window, and move it with “Line up” if needed.</p>
     <div class="lbact"><button class="btn" data-close>Close</button><button class="btn primary" data-lb-print ${pages.length ? '' : 'disabled'}>🖨 Print ${fmt.roll ? `${n} label${n === 1 ? '' : 's'}` : `${pages.length} sheet${pages.length === 1 ? '' : 's'}`}</button></div>`;
@@ -1487,6 +1497,7 @@ $('#modal').addEventListener('change', e => {
     state.settings.labelNudge = { ...(state.settings.labelNudge || { x: 0, y: 0 }), [t.matches('[data-lb-nx]') ? 'x' : 'y']: v }; persist();
   } else if (t.matches('[data-lb-outline]')) lbJob.outline = t.checked;
   else if (t.matches('[data-lb-qr]')) { state.settings.labelQr = t.checked; persist(); }
+  else if (t.matches('[data-lb-rot]')) { state.settings.labelRotate = { ...(state.settings.labelRotate || {}), [labelRotKey(labelFormat())]: t.checked }; persist(); }
   else return;
   renderLabelDlg();
 });

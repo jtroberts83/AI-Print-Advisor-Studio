@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.73.0
+- **Turn rectangular labels**: a "Turn" tick box in the Print labels window stands the labels on end, so 2⅝ × 2 in
+  labels become 2 in wide × 2⅝ in tall, with the swatch and QR code at one end and the name and details along the
+  length. Remembered for each label sheet. Turned labels can have a QR code on shelf labels too.
+- New sheet: **Premium Label Supply PLS289**, 2 × 2 in squares, 20 per sheet (4 across with no gap, 5 down), with the
+  corner QR code layout.
+
 ## 2.72.0
 - **No repeated finish on labels**: the brand and product line leave out the finish already shown after the color name
   ("Charcoal Black - MATTE" over "PM Panchroma", not "PM Panchroma Matte"; "SUNLU Silk PLA 2.0" becomes "SUNLU PLA 2.0").

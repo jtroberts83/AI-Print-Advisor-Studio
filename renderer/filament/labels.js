@@ -16,6 +16,7 @@
     { id:'r009', name:'Spartan Industrial R009', size:'2⅝ × 2 in', w:2.625, h:2, cols:3, rows:5, x0:0.1937, y0:0.4956, dx:2.75, dy:2, qr:true, lay:'port', show:['brand','noz','bed'] },
     { id:'s003', name:'Spartan Industrial S003 square', size:'2½ × 2½ in', w:2.5, h:2.5, cols:3, rows:4, x0:0.375, y0:0.25, dx:2.625, dy:2.6667, qr:true, show:['brand','noz','bed','dry'] },
     { id:'22805', name:'Avery 22805 square', size:'1½ × 1½ in', w:1.5, h:1.5, cols:4, rows:6, x0:0.625, y0:0.625, dx:1.9167, dy:1.65, qr:true, show:['temps'] },
+    { id:'pls289', name:'Premium Label Supply PLS289 square', size:'2 × 2 in', w:2, h:2, cols:4, rows:5, x0:0.25, y0:0.25, dx:2, dy:2.125, qr:true, show:['brand','noz','bed'] },
     { id:'22806', name:'Avery 22806 square', size:'2 × 2 in', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:true, show:['brand','noz','bed'] },
     { id:'22807', name:'Avery 22807 round', size:'2 in round', kind:'round', w:2, h:2, cols:3, rows:4, x0:0.625, y0:0.625, dx:2.625, dy:2.5833, qr:true, show:['temps'] },
     { id:'5294', name:'Avery 5294 round', size:'2½ in round', kind:'round', w:2.5, h:2.5, cols:3, rows:4, x0:0.21, y0:0.425, dx:2.75, dy:2.515, qr:true, show:['brand','temps'] },
@@ -181,18 +182,26 @@
     const swW = hasQr ? iw - gap - q : iw;
     return `<div class="lb lb-port" style="${box}"><div class="lb-pair" style="gap:${gap.toFixed(3)}in;height:${top.toFixed(3)}in">${sw(swW, top)}${qrImg(q)}</div>${text(false)}</div>`;
   }
+  // A turned label (2.73, fmt.rotate): laid out for the label stood on end (2⅝ × 2 in → 2 × 2⅝ in tall), then printed
+  // turned a quarter turn so it lands on the sheet's label.
+  const canRotate = (fmt) => !!fmt && fmt.kind !== 'round' && fmt.shape !== 'round' && Math.abs(fmt.w - fmt.h) > 0.15;
+  function cellHtml(fmt, it) {
+    if (!fmt.rotate) return labelHtml(fmt, it);
+    const tall = { ...fmt, w: fmt.h, h: fmt.w, rotate: false, lay: 'port' };
+    return `<div class="lb-rot" style="width:${fmt.h}in;height:${fmt.w}in;transform:translate(${fmt.w}in,0) rotate(90deg)">${labelHtml(tall, it)}</div>`;
+  }
   // One printed page. nudge = { x, y } in mm (positive = right / down); outline draws the label edges (for a test
   // print on plain paper).
   function pageHtml(fmt, page, { nudge = {}, outline = false } = {}) {
     const nx = (+nudge.x || 0) / 25.4, ny = (+nudge.y || 0) / 25.4;
     if (fmt.roll) {
       const it = page.cells[0];
-      return `<div class="lb-page lb-rollpage${outline ? ' lb-outline' : ''}" style="width:${fmt.w}in;height:${fmt.h}in">${it ? `<div class="lb-cell" style="left:${nx}in;top:${ny}in">${labelHtml(fmt, it)}</div>` : ''}</div>`;
+      return `<div class="lb-page lb-rollpage${outline ? ' lb-outline' : ''}" style="width:${fmt.w}in;height:${fmt.h}in">${it ? `<div class="lb-cell" style="left:${nx}in;top:${ny}in">${cellHtml(fmt, it)}</div>` : ''}</div>`;
     }
     const cells = page.cells.map((it, i) => {
       const c = i % fmt.cols, r = Math.floor(i / fmt.cols);
       const pos = `left:${(fmt.x0 + c * fmt.dx + nx).toFixed(4)}in;top:${(fmt.y0 + r * fmt.dy + ny).toFixed(4)}in;width:${fmt.w}in;height:${fmt.h}in`;
-      return `<div class="lb-cell${it ? '' : ' lb-empty'}${fmt.kind === 'round' ? ' lb-c-round' : ''}" style="${pos}">${it ? labelHtml(fmt, it) : ''}</div>`;
+      return `<div class="lb-cell${it ? '' : ' lb-empty'}${fmt.kind === 'round' ? ' lb-c-round' : ''}" style="${pos}">${it ? cellHtml(fmt, it) : ''}</div>`;
     }).join('');
     const head = `<div class="lb-head" style="top:${Math.max(0.12, fmt.y0 / 2 - 0.07).toFixed(3)}in">${escH(page.type)} · sheet ${page.sheet} of ${page.sheets}</div>`;
     return `<div class="lb-page${outline ? ' lb-outline' : ''}" style="width:8.5in;height:11in">${head}${cells}</div>`;
@@ -241,7 +250,7 @@
     return String(q || '').toLowerCase().split(/\s+/).filter(Boolean).every(w => t.includes(w));
   }
 
-  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, nameParts, productLine, cornerQrFits, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
+  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, nameParts, productLine, cornerQrFits, canRotate, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SpoolLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);

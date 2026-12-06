@@ -162,3 +162,18 @@ test('the product line leaves out the finish shown after the name (2.72)', () =>
   const x = { ...it('pm-matte-black', 'PLA', '#222', 'Charcoal Black'), brand: 'PM Panchroma Matte', finish: 'Matte', weight: '1 kg', bg: 'background:#222' };
   assert.match(L.labelHtml(L.format('22806'), x), />PM Panchroma</);
 });
+
+test('rectangular labels can be stood on end; PLS289 2 in squares (2.73)', () => {
+  assert.ok(L.canRotate(L.format('pls171')));
+  assert.ok(!L.canRotate(L.format('22806')));      // square
+  assert.ok(!L.canRotate(L.format('5294')));       // round
+  const f = { ...L.format('pls171'), rotate: true };
+  const x = { ...it('pm-red', 'PLA', '#f00', 'Red'), weight: '1 kg', bg: 'background:#f00' };
+  const page = L.paginate(f, L.groupByType([x]), 1)[0];
+  const h = L.pageHtml(f, page);
+  assert.match(h, /class="lb-rot" style="width:2in;height:2.625in;transform:translate\(2.625in,0\) rotate\(90deg\)"/);
+  assert.match(h, /class="lb lb-port" style="width:2in;height:2.625in/);
+  const p = L.format('pls289');
+  assert.strictEqual(L.perPage(p), 20);
+  assert.ok(p.x0 + 3 * p.dx + p.w <= 8.5 && p.y0 + 4 * p.dy + p.h <= 11);
+});
