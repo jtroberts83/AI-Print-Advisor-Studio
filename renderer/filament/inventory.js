@@ -1067,8 +1067,9 @@ function onWriteProgress(p) {
   renderSpoolBox();
 }
 function openDetail(fid) {
-  openFid = fid; openPanel = null;
-  const f = allFilaments().find(x => x.id === fid); if (!f) return;
+  const f = allFilaments().find(x => x.id === fid);
+  openFid = f ? f.id : null; openPanel = null;   // the library's own id, never the text asked with (a phone link)
+  if (!f) return;
   const fx = f.fx, typ = TYPICAL[f.type] || {}, sp = f.spec;
   const deg = v => v && /\d$/.test(v) ? v + ' °C' : v;
   const mfr = sp ? `<div class="mfr"><strong>Manufacturer settings</strong>
@@ -2933,7 +2934,7 @@ if (!PHONE) {
 render();
 startTagScanning();
 // for the phone page: open a spool from a link (/s/054), handle a scan made with the phone
-window.__openFilament = (fid) => { if (!allFilaments().some(f => f.id === fid)) return false; openDetail(fid); return true; };
+window.__openFilament = (fid) => { const f = allFilaments().find(x => x.id === fid); if (!f) return false; openDetail(f.id); return true; };
 window.__openSpool = (id) => { const s = state.spools[id] || state.spools[String(id).padStart(3, '0')]; if (s) showScannedSpool(s); return !!s; };
 window.__onTag = (scan) => onTag(scan);
 window.__toast = (m, ms) => toast(m, ms);

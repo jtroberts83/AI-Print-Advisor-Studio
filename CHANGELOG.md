@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.71.1
+- A shelf label's phone link opens the filament by the library's own id (code-scanning clean-up; no visible change).
+
 ## 2.71.0
 - **QR code in the corner of 2½ × 2½ in labels**: the color swatch runs across the top, the name and facts sit
   bottom-left and the QR code is in the bottom-right corner. A tick box in the Print labels window turns it on or off.
