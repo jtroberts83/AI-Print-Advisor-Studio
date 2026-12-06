@@ -124,9 +124,49 @@ function toast(msg, ms = 2000) { const t = $('#toast'); t.textContent = msg; t.c
 function swatchBg(hex) { return Array.isArray(hex) ? `linear-gradient(135deg,${hex.join(',')})` : (hex || '#ccc'); }
 function famBg(f) { const v = FAMS[FAM_INDEX[f]]?.[1]; return v == null ? '' : `background:${v}`; }
 const famDot = f => `<span class="dot ${f === 'Clear' ? 'clearpat' : ''}" style="${famBg(f)}"></span>`;
+// Marble, galaxy, glitter and sparkle filaments aren't one flat color: with a swatch photo (f.swatch, set in the
+// filament's details) the dot and the label show the photo; without one they get drawn specks over the color.
+const SPECKLED = /\b(marble|galaxy|glitter|sparkle|sparkly|aurora)\b/i;
+const speckKind = f => { const m = SPECKLED.exec(`${f.color} ${f.line} ${f.finish}`); return m ? (/marble/i.test(m[1]) ? 'marble' : 'sparkle') : ''; };
+function speckLayers(kind) {
+  const c = kind === 'marble' ? 'rgba(35,35,38,.85)' : 'rgba(255,255,255,.9)';
+  const d = (x, y, r) => `radial-gradient(circle at ${x}% ${y}%,${c} 0 ${r}px,transparent ${r + 0.6}px)`;
+  return `${d(20, 30, 0.8)} 0 0/9px 11px,${d(70, 60, 0.6)} 3px 4px/13px 7px,${d(45, 80, 0.7)} 6px 2px/11px 13px,`;
+}
 function swatchStyle(f) {
+  const base = Array.isArray(f.hex) ? f.hex[0] : (f.hex || '#ccc');
+  if (f.swatch) return `background:url('${f.swatch}') center/cover,${base}`;
   const clear = f.fams.includes('Clear') && !Array.isArray(f.hex);
-  return clear ? `background:linear-gradient(${f.hex}cc,${f.hex}cc),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/8px 8px` : `background:${swatchBg(f.hex)}`;
+  if (clear) return `background:linear-gradient(${f.hex}cc,${f.hex}cc),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/8px 8px`;
+  const k = speckKind(f);
+  return `background:${k ? speckLayers(k) : ''}${swatchBg(f.hex)}`;
+}
+// The same color in another spool size (or bought twice) is one color: a swatch set on one is set on all of them.
+const sameColor = f => allFilaments().filter(g => g.brand === f.brand && g.line === f.line && g.type === f.type && g.color.trim().toLowerCase() === f.color.trim().toLowerCase());
+function setSwatch(f, { hex, swatch }) {
+  for (const g of sameColor(f)) {
+    const fx = (state.fil[g.id] ||= {});
+    if (hex !== undefined) {
+      const c = g.custom && state.custom.find(x => x.id === g.id);
+      if (c) { c.hex = hex; delete fx.hex; } else fx.hex = hex;
+    }
+    if (swatch !== undefined) { if (swatch) fx.swatch = swatch; else delete fx.swatch; }
+  }
+  persist(); render(); if (openFid) openDetail(openFid);
+}
+// a square, small JPEG of the middle of a photo, for the swatch
+function swatchImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height), n = 160;
+      const c = document.createElement('canvas'); c.width = c.height = n;
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, n, n);
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, n, n);
+      resolve(c.toDataURL('image/jpeg', 0.85)); URL.revokeObjectURL(img.src);
+    };
+    img.onerror = reject; img.src = URL.createObjectURL(file);
+  });
 }
 const itemSwatch = (f, cls) => `<span class="dot ${cls}" style="${swatchStyle(f)}"></span>`;
 const stPill = k => `<span class="st" style="--c:${ST[k].c}">${ST[k].l}</span>`;
@@ -302,6 +342,7 @@ function setRem(s, g, type = 'weight', extra = {}) {
 // ======================================================================
 // when a spool came into the library (its first history entry; spools from before the history kept: when it was bought)
 const spoolAdded = (s) => (s.log && s.log[0] && s.log[0].t) || s.bought || '';
+const filDefFull = fid => allFilaments().find(f => f.id === fid);
 function allFilaments() {
   const defs = BASE.concat(state.custom.map(c => ({ ...c, sources:[], custom:true, imgFromBundle:false, spec: specFor(c.brand, c.line, c.finish) })));
   return defs.map(f => {
@@ -311,7 +352,7 @@ function allFilaments() {
     const fams = Array.isArray(f.hex) && !f.fams.includes('Multicolor') ? [...f.fams, 'Multicolor'] : f.fams;
     const hay = [f.brand, f.type, f.line, f.finish, f.color, f.note, fx.notes, f.grams + 'g', ...fams, ...fams.map(x => SYNONYMS[x] || ''),
       ...sp.map(s => `#${s.id} ${s.id} ${locName(s.loc)} ${ST[s.status].l}`)].join(' ').toLowerCase();
-    return { ...f, fams, fx, spools:sp, stock, qty:stock.length,
+    return { ...f, hex: (!f.custom && fx.hex) || f.hex, swatch: fx.swatch || '', fams, fx, spools:sp, stock, qty:stock.length,
       ordered: sp.filter(s => s.status === 'ordered').length,
       remG: stock.reduce((t, s) => t + s.rem, 0), low: Math.max(0, ...sp.map(lowLevel)),
       lastDate: f.sources?.map(s => s.date).sort().pop() || f.added || '',
@@ -1043,7 +1084,10 @@ function openDetail(fid) {
       <h2>${esc(f.color)}</h2>
       <div class="sub">${esc(f.brand)} ${esc(f.line)}${f.line.includes(f.type) ? '' : ' ' + esc(f.type)} · ${esc(f.finish)} · ${fmtKg(f.grams)} spools</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-        <div class="swrow">${itemSwatch(f, '')}<span>Approximate color.<br>The photo is the better reference.</span></div>
+        <div class="swrow">${itemSwatch(f, '')}<span>Swatch on labels and lists<br>
+          <span class="swctl"><input type="color" data-swhex value="${esc(Array.isArray(f.hex) ? f.hex[0] : f.hex || '#cccccc')}" title="Swatch color"${Array.isArray(f.hex) ? ' disabled' : ''}>
+          <label class="btn small" title="For marble, galaxy, glitter or sparkle filament: a close-up photo of the filament">${f.swatch ? 'New photo…' : 'Use a photo…'}<input type="file" accept="image/*" data-swfile hidden></label>
+          ${f.swatch ? '<button class="btn small" data-swclear>Remove photo</button>' : ''}</span></span></div>
         <div class="stars" data-stars title="Your rating">${[1,2,3,4,5].map(n => `<button data-rate="${n}" class="${(fx.rating || 0) >= n ? 'on' : ''}">★</button>`).join('')}</div>
       </div>
       <div class="psets">
@@ -1175,7 +1219,7 @@ function openForm(existing) {
     const rec = { id: existing?.id || 'c-' + Date.now().toString(36), brand:fd.get('brand').trim(), type:fd.get('type'), line:fd.get('line').trim() || fd.get('type'),
       finish:fd.get('finish'), color:fd.get('color').trim(), fams, hex:fd.get('hex'), grams:+fd.get('grams') || 1000, img, note:existing?.note || '',
       added: existing?.added || today() };
-    if (existing) state.custom[state.custom.findIndex(c => c.id === existing.id)] = rec;
+    if (existing) { state.custom[state.custom.findIndex(c => c.id === existing.id)] = rec; if (state.fil[rec.id]) delete state.fil[rec.id].hex; }
     else {
       state.custom.push(rec);
       const price = fd.get('price') ? +fd.get('price') : null;
@@ -1586,6 +1630,7 @@ $('#overlay').addEventListener('click', e => {
   if (e.target === e.currentTarget && mustConfirm()) return;
   if (e.target === e.currentTarget || e.target.closest('[data-close]')) return closeModal();
   const t = e.target, row = t.closest('.srow'), s = row && state.spools[row.dataset.sid];
+  if (t.closest('[data-swclear]') && openFid) return setSwatch(filDefFull(openFid), { swatch: '' });
   const rate = t.closest('[data-rate]');
   if (rate && openFid) {
     const fx = (state.fil[openFid] ||= {}); const n = +rate.dataset.rate; fx.rating = fx.rating === n ? 0 : n; persist();
@@ -1654,8 +1699,12 @@ $('#overlay').addEventListener('click', e => {
     delete state.spools[s.id]; openPanel = null; persist(); renderSpoolBox(); return toast('Spool deleted');
   }
 });
-$('#overlay').addEventListener('change', e => {
+$('#overlay').addEventListener('change', async e => {
   const t = e.target, row = t.closest('.srow'), s = row && state.spools[row.dataset.sid];
+  if (t.matches('[data-swhex]') && openFid) return setSwatch(filDefFull(openFid), { hex: t.value });
+  if (t.matches('[data-swfile]') && openFid && t.files[0]) {
+    try { return setSwatch(filDefFull(openFid), { swatch: await swatchImage(t.files[0]) }); } catch { return toast('That file isn’t a picture the app can read.'); }
+  }
   if (t.matches('[data-sstatus]') && s) { setStatus(s, t.value); if (t.value !== 'empty' && s.rem === 0) s.rem = filDef(s.fid).grams; }
   else if (t.matches('[data-sloc]') && s) setLoc(s, t.value);
   else if (t.matches('[data-srem]') && s) setRem(s, +t.value || 0);

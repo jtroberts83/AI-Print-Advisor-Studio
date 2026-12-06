@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.70.0
+- **Spool labels show the finish** after the color name, smaller and in capitals: "Rosewood - WOOD", "Emerald Gold - GALAXY".
+  A finish word already in the name moves to the end ("Silk Red Blue Green" → "Red Blue Green - SILK"); Standard shows nothing.
+  The finish is no longer repeated in the line under the name.
+- **Photo swatches** for marble, galaxy, glitter and sparkle filament: open a filament → **Swatch on labels and lists** →
+  **Use a photo…**. The photo shows on labels and in the library instead of a flat color. Without a photo these
+  filaments get drawn specks over their color.
+- **Swatch color for any filament**, including ones from your orders, from the same place.
+- **One color, one swatch**: the same color in another spool size (250 g and 1 kg) shares its swatch color and photo,
+  so the same color never shows two different swatches.
+
 ## 2.69.1
 - **🏷 Print labels** at the top of the Filament screen, next to + Add filament, with the number of spools that don't
   have a label yet (it was only in Settings).

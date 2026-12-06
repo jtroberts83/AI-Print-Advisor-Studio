@@ -62,7 +62,7 @@ test('label HTML escapes text, puts labels on the grid and the type in the margi
   assert.doesNotMatch(html, /A &amp; B/);                         // no brand line on the small 1 x 2 5/8 labels
   assert.match(L.labelHtml(L.format('5163'), x), /A &amp; B/);
   const sep = '</span><span class="sep"> · </span><span class="nb">';
-  assert.ok(html.includes(`#007</b>${sep}PLA${sep}Matte${sep}1 kg</span>`));
+  assert.ok(html.includes(`#007</b>${sep}PLA${sep}1 kg</span>`));
   assert.ok(html.includes(`190–230 °C${sep}bed 55–65 °C</span>`));
   assert.match(html, /PLA · sheet 1 of 2/);
   assert.match(html, /left:3\.0375in;top:0\.5000in/);            // second label, nudged 0.1 in right
@@ -115,4 +115,21 @@ test('the spool search matches every word, in any order and case', () => {
   assert.ok(L.matches(t, '#012'));
   assert.ok(L.matches(t, ''));
   assert.ok(!L.matches(t, 'black petg'));
+});
+
+test('the finish follows the color name in capitals; a finish word in the name moves there (2.70)', () => {
+  const p = (n, f) => { const r = L.nameParts(n, f); return r.finish ? `${r.name} - ${r.finish}` : r.name; };
+  assert.strictEqual(p('Rosewood', 'Wood'), 'Rosewood - WOOD');
+  assert.strictEqual(p('Quartz Pink', 'Silk'), 'Quartz Pink - SILK');
+  assert.strictEqual(p('Cotton White', 'Matte'), 'Cotton White - MATTE');
+  assert.strictEqual(p('Emerald Gold', 'Galaxy'), 'Emerald Gold - GALAXY');
+  assert.strictEqual(p('Silk Red Blue Green', 'Silk'), 'Red Blue Green - SILK');
+  assert.strictEqual(p('Galaxy Dark Red', 'Galaxy'), 'Dark Red - GALAXY');
+  assert.strictEqual(p('Metalic Dark Red', 'Metallic'), 'Dark Red - METALLIC');
+  assert.strictEqual(p('Red', 'Standard'), 'Red');
+  assert.strictEqual(p('Silk', 'Silk'), 'Silk - SILK');                  // nothing left: the name stays
+  const x = { ...it('9', 'PLA', '#ff0000', 'Silk Gold'), finish: 'Silk', weight: '1 kg', bg: 'background:#f00' };
+  const h = L.labelHtml(L.format('5160'), x);
+  assert.match(h, /Gold<small class="lb-fin"> - SILK<\/small>/);
+  assert.doesNotMatch(h, /PLA<\/span><span class="sep"> · <\/span><span class="nb">Silk/);
 });

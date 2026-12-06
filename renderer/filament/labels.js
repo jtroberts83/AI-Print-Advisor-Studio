@@ -122,9 +122,22 @@
       bed: it.bed ? chunks([`Bed ${escH(it.bed)} °C`]) : '',
       dry: it.dry ? chunks([`Dry ${escH(it.dry)}`]) : '',
     };
-    const first = chunks([`<b class="lb-id">#${escH(it.id)}</b>`, escH(it.type), it.finish && it.finish !== 'Standard' ? escH(it.finish) : '', escH(it.weight)]);
+    const first = chunks([`<b class="lb-id">#${escH(it.id)}</b>`, escH(it.type), escH(it.weight)]);
     return `<span class="lb-fit">${first}</span>` + fmt.show.map(k => L[k] ? `<span class="lb-fit">${L[k]}</span>` : '').join('');
   }
+  // The finish goes after the color name, smaller and in capitals ("Rosewood - WOOD"); a finish word already in the
+  // name moves there ("Silk Red Blue Green" → "Red Blue Green - SILK"). Standard shows nothing.
+  const FINISH_WORDS = { 'Silk':'silk\\+?', 'Matte':'matte', 'Metallic':'metall?ic', 'Galaxy':'galaxy', 'Wood':'wood',
+    'Carbon Fiber':'carbon[- ]?fib(?:er|re)|cf', 'Semi-Translucent':'semi[- ]?translucent', 'Translucent':'translucent|transparent',
+    'Gradient':'gradient', 'Color Change':'colou?r[- ]?chang(?:e|ing)' };
+  function nameParts(name, finish) {
+    name = String(name || '').trim();
+    if (!finish || finish === 'Standard') return { name, finish: '' };
+    const w = FINISH_WORDS[finish] || finish.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rest = name.replace(new RegExp(`(^|\\s)(?:${w})(?=\\s|$)`, 'ig'), ' ').replace(/\s+/g, ' ').trim();
+    return { name: rest || name, finish: finish.toUpperCase() };
+  }
+  const nameHtml = (it) => { const p = nameParts(it.name, it.finish); return escH(p.name) + (p.finish ? `<small class="lb-fin"> - ${escH(p.finish)}</small>` : ''); };
   const layoutOf = (fmt) => fmt.kind === 'round' || fmt.shape === 'round' ? 'round' : fmt.lay ? fmt.lay : fmt.w >= 1.25 * fmt.h ? 'land' : 'port';
   function labelHtml(fmt, it) {
     const { w, h } = fmt, lay = layoutOf(fmt);
@@ -132,11 +145,11 @@
     const hasQr = !!(fmt.qr && it.qr);
     const qrImg = (q) => hasQr ? `<img class="lb-qr" alt="" src="${it.qr}" style="width:${q.toFixed(3)}in;height:${q.toFixed(3)}in">` : '';
     const sw = (sw, sh) => `<span class="lb-sw" style="${bg};width:${sw.toFixed(3)}in;height:${sh.toFixed(3)}in"></span>`;
-    const text = (skipBrand) => `<div class="lb-t"><b class="lb-name">${escH(it.name)}</b>${factLines(fmt, it, skipBrand)}</div>`;
+    const text = (skipBrand) => `<div class="lb-t"><b class="lb-name">${nameHtml(it)}</b>${factLines(fmt, it, skipBrand)}</div>`;
     if (lay === 'round') {
       const inner = w * 0.7, q = hasQr ? inner * 0.41 : 0, s = hasQr ? inner * 0.53 : inner * 0.6, sH = hasQr ? inner * 0.48 : s;
       return `<div class="lb lb-round" style="width:${w}in;height:${h}in"><div class="lb-rin" style="inset:${(w * 0.11).toFixed(3)}in ${(w * 0.15).toFixed(3)}in">
-        <div class="lb-t lb-rtop"><b class="lb-name">${escH(it.name)}</b></div>
+        <div class="lb-t lb-rtop"><b class="lb-name">${nameHtml(it)}</b></div>
         <div class="lb-pair" style="gap:${(w * 0.04).toFixed(3)}in">${sw(s, sH)}${qrImg(q)}</div>
         <div class="lb-t">${factLines(fmt, it, false)}</div></div></div>`;
     }
@@ -211,7 +224,7 @@
     return String(q || '').toLowerCase().split(/\s+/).filter(Boolean).every(w => t.includes(w));
   }
 
-  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
+  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, nameParts, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SpoolLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);
