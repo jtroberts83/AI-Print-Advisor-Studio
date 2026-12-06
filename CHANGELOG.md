@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.72.0
+- **No repeated finish on labels**: the brand and product line leave out the finish already shown after the color name
+  ("Charcoal Black - MATTE" over "PM Panchroma", not "PM Panchroma Matte"; "SUNLU Silk PLA 2.0" becomes "SUNLU PLA 2.0").
+- **QR code in the corner of 2 × 2 in labels** too, like the 2½ × 2½ in ones (a tick box in the Print labels window).
+- Label text never runs off the edge: a long finish (TRANSLUCENT, COLOR CHANGE, CARBON FIBER) moves to its own line
+  under the name, and every line is sized to fit across, not only the name.
+
 ## 2.71.1
 - A shelf label's phone link opens the filament by the library's own id (code-scanning clean-up; no visible change).
 

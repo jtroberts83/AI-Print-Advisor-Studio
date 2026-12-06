@@ -1327,7 +1327,7 @@ function labelItems() {
     return lbJob.cache.get(s.id);
   });
 }
-// 2½ in square labels (2.71): the QR code goes in the bottom-right corner, on shelf labels too (it opens the filament),
+// 2 in and 2½ in square labels (2.71; 2 in since 2.72): the QR code goes in the bottom-right corner, on shelf labels too (it opens the filament),
 // and can be turned off in the Print labels window
 const labelQrOn = () => state.settings.labelQr !== false;
 function labelPages() {

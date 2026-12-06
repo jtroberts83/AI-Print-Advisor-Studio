@@ -116,7 +116,7 @@
   const chunks = (list) => list.filter(Boolean).map(c => `<span class="nb">${c}</span>`).join('<span class="sep"> · </span>');
   function factLines(fmt, it, skipBrand) {
     const L = {
-      brand: skipBrand ? '' : escH(it.brand),
+      brand: skipBrand ? '' : escH(productLine(it)),
       temps: chunks([it.noz ? `${escH(it.noz)} °C` : '', it.bed ? `bed ${escH(it.bed)} °C` : '']),
       noz: it.noz ? chunks([`Nozzle ${escH(it.noz)} °C`]) : '',
       bed: it.bed ? chunks([`Bed ${escH(it.bed)} °C`]) : '',
@@ -130,16 +130,23 @@
   const FINISH_WORDS = { 'Silk':'silk\\+?', 'Matte':'matte', 'Metallic':'metall?ic', 'Galaxy':'galaxy', 'Wood':'wood',
     'Carbon Fiber':'carbon[- ]?fib(?:er|re)|cf', 'Semi-Translucent':'semi[- ]?translucent', 'Translucent':'translucent|transparent',
     'Gradient':'gradient', 'Color Change':'colou?r[- ]?chang(?:e|ing)' };
+  const finishRe = (finish) => new RegExp(`(^|\\s)(?:${FINISH_WORDS[finish] || finish.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=\\s|$)`, 'ig');
   function nameParts(name, finish) {
     name = String(name || '').trim();
     if (!finish || finish === 'Standard') return { name, finish: '' };
-    const w = FINISH_WORDS[finish] || finish.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const rest = name.replace(new RegExp(`(^|\\s)(?:${w})(?=\\s|$)`, 'ig'), ' ').replace(/\s+/g, ' ').trim();
+    const rest = name.replace(finishRe(finish), ' ').replace(/\s+/g, ' ').trim();
     return { name: rest || name, finish: finish.toUpperCase() };
   }
-  const nameHtml = (it) => { const p = nameParts(it.name, it.finish); return escH(p.name) + (p.finish ? `<small class="lb-fin"> - ${escH(p.finish)}</small>` : ''); };
-  // labels that can take the corner QR code layout: 2½ × 2½ in squares (a custom sheet of about that size too)
-  const cornerQrFits = (fmt) => !!fmt && !fmt.roll && fmt.kind !== 'round' && fmt.shape !== 'round' && Math.abs(fmt.w - 2.5) <= 0.15 && Math.abs(fmt.h - 2.5) <= 0.15;
+  // the brand and product line without the finish already shown after the name: "PM Panchroma Matte" under
+  // "Charcoal Black - MATTE" becomes "PM Panchroma" (2.72)
+  function productLine(it) {
+    const b = String(it.brand || '').trim();
+    if (!it.finish || it.finish === 'Standard') return b;
+    return b.replace(finishRe(it.finish), ' ').replace(/\s+/g, ' ').trim() || b;
+  }
+  const nameHtml = (it) => { const p = nameParts(it.name, it.finish); return escH(p.name) + (p.finish ? ` <small class="lb-fin">- ${escH(p.finish)}</small>` : ''); };
+  // labels that can take the corner QR code layout: 2 × 2 and 2½ × 2½ in squares (custom sheets of about those sizes too)
+  const cornerQrFits = (fmt) => !!fmt && !fmt.roll && fmt.kind !== 'round' && fmt.shape !== 'round' && Math.abs(fmt.w - fmt.h) <= 0.15 && fmt.w >= 1.85 && fmt.w <= 2.65;
   const layoutOf = (fmt) => fmt.kind === 'round' || fmt.shape === 'round' ? 'round' : fmt.lay ? fmt.lay : fmt.w >= 1.25 * fmt.h ? 'land' : 'port';
   function labelHtml(fmt, it) {
     const { w, h } = fmt, lay = layoutOf(fmt);
@@ -166,7 +173,7 @@
     // 2½ in squares with the corner QR option (2.71): the swatch across the top, the name and facts bottom-left, the
     // QR code (when on) in the bottom-right corner
     if (fmt.corner) {
-      const top = ih * 0.46, bot = ih - top - gap, q = hasQr ? Math.min(bot, iw * 0.42) : 0;
+      const top = ih * 0.46, bot = ih - top - gap, q = hasQr ? Math.min(bot, iw * (w < 2.3 ? 0.38 : 0.42)) : 0;   // 2 in labels: a bit more room for the text
       return `<div class="lb lb-port lb-corner" style="${box}">${sw(iw, top)}<div class="lb-row" style="gap:${gap.toFixed(3)}in;height:${bot.toFixed(3)}in">${text(false)}${qrImg(q)}</div></div>`;
     }
     // square / tall: the swatch and QR code share the top ~55% (the swatch the bigger of the two), the text gets the rest
@@ -209,7 +216,9 @@
       const set = (px) => { for (const el of els) el.style.fontSize = (el.classList.contains('lb-name') ? Math.min(px * 1.45, capPx * 1.45) : px) + 'px'; };
       const inner = lb.querySelector('.lb-rin');
       const names = els.filter(el => el.classList.contains('lb-name'));
-      const fits = () => boxes.filter(t => !t.classList.contains('lb-rtop')).every(tall) && names.every(wide) && (!inner || inner.scrollHeight <= inner.clientHeight + 0.5);
+      const body = boxes.filter(t => !t.classList.contains('lb-rtop'));
+      // every line fits across too (a line of facts can't break inside "Nozzle 205–235 °C", the finish can't wrap)
+      const fits = () => body.every(tall) && body.every(t => t.scrollWidth <= t.clientWidth + 0.5) && names.every(wide) && (!inner || inner.scrollHeight <= inner.clientHeight + 0.5);
       let lo = minPx, hi = capPx;
       set(hi);
       if (!fits()) { for (let i = 0; i < 9; i++) { const mid = (lo + hi) / 2; set(mid); if (fits()) lo = mid; else hi = mid; } set(lo); }
@@ -232,7 +241,7 @@
     return String(q || '').toLowerCase().split(/\s+/).filter(Boolean).every(w => t.includes(w));
   }
 
-  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, nameParts, cornerQrFits, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
+  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, nameParts, productLine, cornerQrFits, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SpoolLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);

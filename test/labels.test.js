@@ -130,7 +130,7 @@ test('the finish follows the color name in capitals; a finish word in the name m
   assert.strictEqual(p('Silk', 'Silk'), 'Silk - SILK');                  // nothing left: the name stays
   const x = { ...it('9', 'PLA', '#ff0000', 'Silk Gold'), finish: 'Silk', weight: '1 kg', bg: 'background:#f00' };
   const h = L.labelHtml(L.format('5160'), x);
-  assert.match(h, /Gold<small class="lb-fin"> - SILK<\/small>/);
+  assert.match(h, /Gold <small class="lb-fin">- SILK<\/small>/);
   assert.doesNotMatch(h, /PLA<\/span><span class="sep"> · <\/span><span class="nb">Silk/);
 });
 
@@ -144,10 +144,21 @@ test('shelf labels (one per filament) leave out the spool number (2.70.1)', () =
 test('2½ in squares can put the QR code in the bottom-right corner (2.71)', () => {
   assert.ok(L.cornerQrFits(L.format('s003')));
   assert.ok(!L.cornerQrFits(L.format('5294')));   // round
-  assert.ok(!L.cornerQrFits(L.format('22806')));  // 2 in square
+  assert.ok(L.cornerQrFits(L.format('22806')));   // 2 in square (2.72)
+  assert.ok(!L.cornerQrFits(L.format('22805')));  // 1½ in: too small
   const x = { ...it('polymaker-pla-red', 'PLA', '#ff0000', 'Red'), shelf: true, weight: '1 kg', bg: 'background:#f00', qr: 'data:image/png;base64,AA' };
   const h = L.labelHtml({ ...L.format('s003'), corner: true, qr: true }, x);
   assert.match(h, /lb-corner/);
   assert.ok(h.indexOf('lb-sw') < h.indexOf('lb-row') && h.indexOf('lb-t') < h.indexOf('lb-qr'), 'swatch on top, then text, then the QR code');
   assert.doesNotMatch(L.labelHtml({ ...L.format('s003'), corner: true, qr: false }, x), /lb-qr/);
+});
+
+test('the product line leaves out the finish shown after the name (2.72)', () => {
+  assert.strictEqual(L.productLine({ brand: 'PM Panchroma Matte', finish: 'Matte' }), 'PM Panchroma');
+  assert.strictEqual(L.productLine({ brand: 'SUNLU Silk PLA 2.0', finish: 'Silk' }), 'SUNLU PLA 2.0');
+  assert.strictEqual(L.productLine({ brand: 'PM Panchroma Matte', finish: 'Standard' }), 'PM Panchroma Matte');
+  assert.strictEqual(L.productLine({ brand: 'PM PolyLite PLA Pro', finish: 'Metallic' }), 'PM PolyLite PLA Pro');
+  assert.strictEqual(L.productLine({ brand: 'Matte', finish: 'Matte' }), 'Matte');   // never empty
+  const x = { ...it('pm-matte-black', 'PLA', '#222', 'Charcoal Black'), brand: 'PM Panchroma Matte', finish: 'Matte', weight: '1 kg', bg: 'background:#222' };
+  assert.match(L.labelHtml(L.format('22806'), x), />PM Panchroma</);
 });
