@@ -366,6 +366,8 @@ class PhoneServer extends EventEmitter {
         if (p === '/' || p === '/app' || p === '/app/') return this.redirect(res, '/app/index.html');
         const s = /^\/s\/([A-Za-z0-9_-]{1,24})$/.exec(p);
         if (s) return this.redirect(res, `/app/index.html#spool=${s[1]}`);
+        const f = /^\/f\/([A-Za-z0-9_-]{1,120})$/.exec(p);   // a shelf label: the filament
+        if (f) return this.redirect(res, `/app/index.html#fil=${f[1]}`);
         for (const [prefix, root] of Object.entries(this.statics)) if (p.startsWith(prefix)) return this.file(res, path.join(root, decodeURIComponent(p.slice(prefix.length))), root);
         if (this.libs[p]) return this.file(res, this.libs[p], path.dirname(this.libs[p]));
         // the certificate the secure address uses: public (a certificate isn't a secret), so a phone can get it before

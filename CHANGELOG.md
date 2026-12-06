@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.71.0
+- **QR code in the corner of 2½ × 2½ in labels**: the color swatch runs across the top, the name and facts sit
+  bottom-left and the QR code is in the bottom-right corner. A tick box in the Print labels window turns it on or off.
+  On a shelf label the QR code opens that filament on your phone (its spools and temperatures); on a spool label it
+  opens the spool.
+- Labels shorten **Polymaker** to **PM** ("PM Panchroma Matte").
+- **Silk and metallic swatches shine**: a glossy highlight in the top-left and bottom-right corners, on labels and
+  everywhere in the Filament screen.
+
 ## 2.70.1
 - **Shelf labels or spool labels**: the Print labels window asks which. **Shelf labels** are one per filament, for the
   front of the spot where it's kept: several spools of one filament, and the 250 g and 1 kg spools of one color, get a

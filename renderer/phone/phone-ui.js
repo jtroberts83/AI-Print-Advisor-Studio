@@ -1,5 +1,5 @@
 // The phone page's own parts, added once the Filament screen has started (see phone-boot.js):
-//   - links to a spool (/s/054 on labels and stickers) open it
+//   - links to a spool (/s/054 on labels and stickers) open it; a shelf label's link (/f/<filament>) opens the filament
 //   - after pairing: switch to the PC's name (<pc>.local) when this phone can reach it, so label links work here
 //   - Scan: the camera (QR labels) and, on Android, NFC stickers. Phones only allow those on HTTPS pages, so on the
 //     plain address this explains how to set up the app's secure address once.
@@ -14,12 +14,20 @@
 
   // ---------------------------------------------------------------- spool links
   function openFromLink(text) {
+    const f = /\/f\/([A-Za-z0-9_-]{1,120})(?:$|[?#/])/.exec(String(text || ''));
+    if (f) { if (!window.__openFilament?.(f[1])) toast('That filament isn’t in your library (deleted?).', 5000); return true; }
     const m = /\/s\/([A-Za-z0-9_-]{1,24})(?:$|[?#/])/.exec(String(text || ''));
-    if (!m) { toast('That isn’t a spool label from this app.', 4000); return false; }
+    if (!m) { toast('That isn’t a label from this app.', 4000); return false; }
     if (!window.__openSpool(m[1])) toast(`Spool #${m[1]} isn’t in your library (deleted?).`, 5000);
     return true;
   }
   function fromHash() {
+    const f = /^#fil=([A-Za-z0-9_-]{1,120})$/.exec(location.hash);
+    if (f) {
+      history.replaceState(null, '', location.pathname + '#inventory');
+      if (!window.__openFilament?.(f[1])) toast('That filament isn’t in your library (deleted?).', 5000);
+      return;
+    }
     const m = /^#spool=([A-Za-z0-9_-]{1,24})$/.exec(location.hash);
     if (!m) return;
     history.replaceState(null, '', location.pathname + '#inventory');

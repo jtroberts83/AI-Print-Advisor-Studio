@@ -138,6 +138,8 @@
     return { name: rest || name, finish: finish.toUpperCase() };
   }
   const nameHtml = (it) => { const p = nameParts(it.name, it.finish); return escH(p.name) + (p.finish ? `<small class="lb-fin"> - ${escH(p.finish)}</small>` : ''); };
+  // labels that can take the corner QR code layout: 2½ × 2½ in squares (a custom sheet of about that size too)
+  const cornerQrFits = (fmt) => !!fmt && !fmt.roll && fmt.kind !== 'round' && fmt.shape !== 'round' && Math.abs(fmt.w - 2.5) <= 0.15 && Math.abs(fmt.h - 2.5) <= 0.15;
   const layoutOf = (fmt) => fmt.kind === 'round' || fmt.shape === 'round' ? 'round' : fmt.lay ? fmt.lay : fmt.w >= 1.25 * fmt.h ? 'land' : 'port';
   function labelHtml(fmt, it) {
     const { w, h } = fmt, lay = layoutOf(fmt);
@@ -160,6 +162,12 @@
       const q = hasQr ? Math.min(ih, iw * 0.33) : 0;
       const s = iw * (hasQr ? 0.3 : 0.22);   // the swatch is wider than the QR code is tall on short labels
       return `<div class="lb lb-land" style="${box}">${sw(s, ih)}${text(false)}${qrImg(q)}</div>`;
+    }
+    // 2½ in squares with the corner QR option (2.71): the swatch across the top, the name and facts bottom-left, the
+    // QR code (when on) in the bottom-right corner
+    if (fmt.corner) {
+      const top = ih * 0.46, bot = ih - top - gap, q = hasQr ? Math.min(bot, iw * 0.42) : 0;
+      return `<div class="lb lb-port lb-corner" style="${box}">${sw(iw, top)}<div class="lb-row" style="gap:${gap.toFixed(3)}in;height:${bot.toFixed(3)}in">${text(false)}${qrImg(q)}</div></div>`;
     }
     // square / tall: the swatch and QR code share the top ~55% (the swatch the bigger of the two), the text gets the rest
     const top = Math.min(ih * (w > h * 1.1 ? 0.5 : 0.56), hasQr ? (iw - gap) * 0.55 : ih * 0.5), q = hasQr ? Math.min(top, (iw - gap) * 0.42) : 0;
@@ -224,7 +232,7 @@
     return String(q || '').toLowerCase().split(/\s+/).filter(Boolean).every(w => t.includes(w));
   }
 
-  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, nameParts, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
+  const api = { FORMATS, CUSTOM_DEFAULT, customFormat, format, perPage, colorKey, groupByType, paginate, labelHtml, pageHtml, nameParts, cornerQrFits, pageCss, fitText, TYPE_ORDER, spoolsFor, matches };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SpoolLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);

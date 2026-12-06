@@ -83,6 +83,7 @@ test('pairing gives a cookie that opens the page; the app keeps only a hash', as
   assert.strictEqual(load.rev, 7);
   assert.strictEqual(load.imagesBase, '/images/');
   assert.strictEqual((await req(env.port, '/s/054', { headers: { cookie } })).headers.location, '/app/index.html#spool=054');
+  assert.strictEqual((await req(env.port, '/f/c-mwzrb2ms5', { headers: { cookie } })).headers.location, '/app/index.html#fil=c-mwzrb2ms5');
 });
 
 test('a pairing code works once and expires; link previews do not use it up', async (t) => {

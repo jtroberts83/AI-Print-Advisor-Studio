@@ -133,13 +133,20 @@ function speckLayers(kind) {
   const d = (x, y, r) => `radial-gradient(circle at ${x}% ${y}%,${c} 0 ${r}px,transparent ${r + 0.6}px)`;
   return `${d(20, 30, 0.8)} 0 0/9px 11px,${d(70, 60, 0.6)} 3px 4px/13px 7px,${d(45, 80, 0.7)} 6px 2px/11px 13px,`;
 }
+// Silk and metallic filaments are glossy: their swatches get a shine in the top-left and bottom-right corners (2.71).
+const GLOSSY = /\b(silk\+?|metall?ic)(?=\s|$|\b)/i;
+const isGlossy = f => GLOSSY.test(`${f.finish || ''} ${f.line || ''} ${f.color || ''}`);
+const SHINE = 'radial-gradient(ellipse 60% 55% at 14% 12%,rgba(255,255,255,.88) 0,rgba(255,255,255,.45) 32%,rgba(255,255,255,0) 72%),'
+  + 'radial-gradient(ellipse 50% 45% at 88% 90%,rgba(255,255,255,.7) 0,rgba(255,255,255,.3) 30%,rgba(255,255,255,0) 70%),'
+  + 'linear-gradient(135deg,rgba(0,0,0,0) 28%,rgba(0,0,0,.1) 50%,rgba(0,0,0,0) 72%),';   // a soft darker middle, so white silk shines too
 function swatchStyle(f) {
   const base = Array.isArray(f.hex) ? f.hex[0] : (f.hex || '#ccc');
-  if (f.swatch) return `background:url('${f.swatch}') center/cover,${base}`;
+  const shine = isGlossy(f) ? SHINE : '';
+  if (f.swatch) return `background:${shine}url('${f.swatch}') center/cover,${base}`;
   const clear = f.fams.includes('Clear') && !Array.isArray(f.hex);
-  if (clear) return `background:linear-gradient(${f.hex}cc,${f.hex}cc),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/8px 8px`;
+  if (clear) return `background:${shine}linear-gradient(${f.hex}cc,${f.hex}cc),repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/8px 8px`;
   const k = speckKind(f);
-  return `background:${k ? speckLayers(k) : ''}${swatchBg(f.hex)}`;
+  return `background:${shine}${k ? speckLayers(k) : ''}${swatchBg(f.hex)}`;
 }
 // The same color in another spool size (or bought twice) is one color: a swatch set on one is set on all of them.
 const sameColor = f => allFilaments().filter(g => g.brand === f.brand && g.line === f.line && g.type === f.type && g.color.trim().toLowerCase() === f.color.trim().toLowerCase());
@@ -1270,9 +1277,12 @@ function markShelfLabeled(fids, on) {
   for (const fid of fids) { const fx = (state.fil[fid] ||= {}); if (on) fx.shelfLabeled = nowISO(); else { delete fx.shelfLabeled; for (const s of spoolsOf(fid)) if (s.labeled) { delete s.labeled; logEv(s, 'unlabel'); } } }
   persist(); render();
 }
+// long brand names shortened on labels (the app shows them in full)
+const LABEL_BRANDS = { polymaker: 'PM' };
+const labelBrand = b => LABEL_BRANDS[String(b || '').trim().toLowerCase()] || b;
 function labelItem(s, f, shelf = false) {
   const typ = TYPICAL[f.type] || {};
-  return { id: shelf ? f.id : s.id, shelf, fid: f.id, f, name: f.color, brand: [f.brand, f.line].filter(Boolean).join(' '), type: f.type, finish: f.finish,
+  return { id: shelf ? f.id : s.id, shelf, fid: f.id, f, name: f.color, brand: [labelBrand(f.brand), f.line].filter(Boolean).join(' '), type: f.type, finish: f.finish,
     weight: fmtKg(f.grams), noz: f.fx.nozzle || f.spec?.n || typ.nozzle || '', bed: f.fx.bed || f.spec?.b || typ.bed || '',
     dry: f.fx.dry || f.spec?.d || typ.dry || '', bg: swatchStyle(f) };
 }
@@ -1316,8 +1326,12 @@ function labelItems() {
     return lbJob.cache.get(s.id);
   });
 }
+// 2½ in square labels (2.71): the QR code goes in the bottom-right corner, on shelf labels too (it opens the filament),
+// and can be turned off in the Print labels window
+const labelQrOn = () => state.settings.labelQr !== false;
 function labelPages() {
-  const fmt = labelFormat();
+  let fmt = labelFormat();
+  if (LB.cornerQrFits(fmt)) fmt = { ...fmt, corner: true, qr: labelQrOn() };
   const items = labelItems();
   const groups = LB.groupByType(items.filter(i => !lbJob.offTypes.has(i.type || 'Other')));
   return { fmt, items, groups, pages: LB.paginate(fmt, groups, lbJob.startAt) };
@@ -1379,7 +1393,7 @@ function renderLabelDlg() {
   const n = groups.reduce((t, g) => t + g.items.length, 0);
   const qrOn = !!BOOT.linkBase;
   // QR codes are made once per spool, only when this format has room for one
-  if (fmt.qr && qrOn) for (const it of items) if (it.qr === undefined && !it.shelf) it.qr = labelQrUrl(it.id);
+  if (fmt.qr && qrOn) for (const it of items) if (it.qr === undefined && (!it.shelf || fmt.corner)) it.qr = labelQrUrl(it.shelf ? `f/${it.fid}` : `s/${it.id}`);
   const sheetsOf = (t) => pages.filter(p => p.type === t).length;
   const shelf = spoolList().filter(s => IN_STOCK.has(s.status));
   const perFil = lbJob.per === 'filament';
@@ -1415,11 +1429,12 @@ function renderLabelDlg() {
       <span>Labels</span><select class="sel" data-lb-fmt>${LB.FORMATS.map(f => `<option value="${f.id}" ${f.id === fmt.id ? 'selected' : ''}>${esc(f.name)}: ${esc(f.size)}${f.roll ? '' : `, ${LB.perPage(f)} per sheet`}</option>`).join('')}<option value="custom" ${fmt.custom ? 'selected' : ''}>Custom sheet: enter its measurements…</option></select>
       ${fmt.custom ? customLabelRow(fmt) : ''}
       <span>Types</span><div class="lbtypes">${counts.map(([t, c]) => `<label class="${lbJob.offTypes.has(t) ? '' : 'on'}"><input type="checkbox" data-lb-type="${esc(t)}" ${lbJob.offTypes.has(t) ? '' : 'checked'}>${esc(t)} <small>${c}</small></label>`).join('')}</div>
+      ${fmt.corner ? `<span>QR code</span><div><label style="font-size:13.5px"><input type="checkbox" data-lb-qr ${labelQrOn() ? 'checked' : ''}> in the bottom-right corner: scanning it opens the ${perFil ? 'filament (its spools, temperatures)' : 'spool'} on your phone</label></div>` : ''}
       ${fmt.roll ? '' : `<span>Start at</span><div>label <input type="number" class="lbnum" min="1" max="${LB.perPage(fmt)}" value="${lbJob.startAt}" data-lb-start> <span class="muted" style="font-size:13px">on the first sheet (to use up a partly used sheet: count across, then down)</span></div>`}
       <span>Line up</span><div>move <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.x}" data-lb-nx> mm right, <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.y}" data-lb-ny> mm down
         <label style="margin-left:12px;font-size:13.5px"><input type="checkbox" data-lb-outline ${lbJob.outline ? 'checked' : ''}> show label edges (test on plain paper)</label></div>
     </div>
-    <div class="lbsum">${sum}${fmt.qr && !qrOn && !perFil ? ' <span class="muted">QR codes appear when Settings → Phone access is on.</span>' : ''}${!fmt.qr ? ' <span class="muted">No QR code: these labels are too small.</span>' : ''}</div>
+    <div class="lbsum">${sum}${fmt.qr && !qrOn && (!perFil || fmt.corner) ? ' <span class="muted">QR codes appear when Settings → Phone access is on.</span>' : ''}${!fmt.qr && !fmt.corner ? ' <span class="muted">No QR code: these labels are too small.</span>' : ''}</div>
     <div class="lbprev" id="lbprev">${pages.map(p => `<div class="lbpw">${LB.pageHtml(fmt, p, { nudge, outline: lbJob.outline })}</div>`).join('') || '<p class="muted">Nothing to print.</p>'}</div>
     <p class="lbtip">In the print window choose <b>Scale: 100% / Actual size</b> (not “Fit to page”) and <b>Margins: None/Default</b>. First time with a new sheet? Print one page on plain paper with “show label edges”, hold it over a label sheet against a window, and move it with “Line up” if needed.</p>
     <div class="lbact"><button class="btn" data-close>Close</button><button class="btn primary" data-lb-print ${pages.length ? '' : 'disabled'}>🖨 Print ${fmt.roll ? `${n} label${n === 1 ? '' : 's'}` : `${pages.length} sheet${pages.length === 1 ? '' : 's'}`}</button></div>`;
@@ -1448,9 +1463,10 @@ function customLabelRow(fmt) {
       ${num('gx', 'Gap across', 0.0625, 'Space between two labels side by side (0 if they touch)')} ${num('gy', 'Gap down', 0.0625, 'Space between two labels one above the other (0 if they touch)')} in
       <div class="muted" style="font-size:12.5px;margin-top:4px">${LB.perPage(fmt)} labels per sheet. The numbers are on the sheet's template (PDF or Word file) from the label maker, or measure a sheet with a ruler.${off ? ' <b style="color:var(--danger)">These labels run off the page: check the numbers.</b>' : ''}</div></div>`;
 }
-function labelQrUrl(id) {
+// path: 's/<spool>' (opens that spool on the phone) or 'f/<filament>' (opens the filament: its spools, temps)
+function labelQrUrl(path) {
   if (!BOOT.linkBase || typeof window.qrcode !== 'function') return '';
-  try { const q = window.qrcode(0, 'M'); q.addData(`${BOOT.linkBase}/s/${id}`); q.make(); return q.createDataURL(4, 0); } catch { return ''; }
+  try { const q = window.qrcode(0, 'M'); q.addData(`${BOOT.linkBase}/${path}`); q.make(); return q.createDataURL(4, 0); } catch { return ''; }
 }
 $('#modal').addEventListener('change', e => {
   const t = e.target; if (!t.closest('#lbdlg') || !lbJob) return;
@@ -1469,6 +1485,7 @@ $('#modal').addEventListener('change', e => {
     const v = Math.max(-10, Math.min(10, Math.round((+t.value || 0) * 2) / 2));
     state.settings.labelNudge = { ...(state.settings.labelNudge || { x: 0, y: 0 }), [t.matches('[data-lb-nx]') ? 'x' : 'y']: v }; persist();
   } else if (t.matches('[data-lb-outline]')) lbJob.outline = t.checked;
+  else if (t.matches('[data-lb-qr]')) { state.settings.labelQr = t.checked; persist(); }
   else return;
   renderLabelDlg();
 });
@@ -2916,6 +2933,7 @@ if (!PHONE) {
 render();
 startTagScanning();
 // for the phone page: open a spool from a link (/s/054), handle a scan made with the phone
+window.__openFilament = (fid) => { if (!allFilaments().some(f => f.id === fid)) return false; openDetail(fid); return true; };
 window.__openSpool = (id) => { const s = state.spools[id] || state.spools[String(id).padStart(3, '0')]; if (s) showScannedSpool(s); return !!s; };
 window.__onTag = (scan) => onTag(scan);
 window.__toast = (m, ms) => toast(m, ms);

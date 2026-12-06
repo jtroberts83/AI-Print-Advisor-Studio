@@ -140,3 +140,14 @@ test('shelf labels (one per filament) leave out the spool number (2.70.1)', () =
   assert.doesNotMatch(h, /lb-id/);
   assert.match(h, /<span class="nb">PLA<\/span>/);
 });
+
+test('2½ in squares can put the QR code in the bottom-right corner (2.71)', () => {
+  assert.ok(L.cornerQrFits(L.format('s003')));
+  assert.ok(!L.cornerQrFits(L.format('5294')));   // round
+  assert.ok(!L.cornerQrFits(L.format('22806')));  // 2 in square
+  const x = { ...it('polymaker-pla-red', 'PLA', '#ff0000', 'Red'), shelf: true, weight: '1 kg', bg: 'background:#f00', qr: 'data:image/png;base64,AA' };
+  const h = L.labelHtml({ ...L.format('s003'), corner: true, qr: true }, x);
+  assert.match(h, /lb-corner/);
+  assert.ok(h.indexOf('lb-sw') < h.indexOf('lb-row') && h.indexOf('lb-t') < h.indexOf('lb-qr'), 'swatch on top, then text, then the QR code');
+  assert.doesNotMatch(L.labelHtml({ ...L.format('s003'), corner: true, qr: false }, x), /lb-qr/);
+});
