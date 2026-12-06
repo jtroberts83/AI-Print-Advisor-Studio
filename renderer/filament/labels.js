@@ -122,7 +122,7 @@
       bed: it.bed ? chunks([`Bed ${escH(it.bed)} °C`]) : '',
       dry: it.dry ? chunks([`Dry ${escH(it.dry)}`]) : '',
     };
-    const first = chunks([`<b class="lb-id">#${escH(it.id)}</b>`, escH(it.type), escH(it.weight)]);
+    const first = chunks([it.shelf ? '' : `<b class="lb-id">#${escH(it.id)}</b>`, escH(it.type), escH(it.weight)]);
     return `<span class="lb-fit">${first}</span>` + fmt.show.map(k => L[k] ? `<span class="lb-fit">${L[k]}</span>` : '').join('');
   }
   // The finish goes after the color name, smaller and in capitals ("Rosewood - WOOD"); a finish word already in the

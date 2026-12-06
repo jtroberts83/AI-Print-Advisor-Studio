@@ -400,9 +400,9 @@ function render() {
   const lowN = all.filter(s => lowLevel(s) > 0).length;
   const ordered = all.filter(s => s.status === 'ordered').length;
   // spools without a printed label yet, on the Print labels button
-  const unlabeled = stock.filter(s => !s.labeled).length;
+  const unlabeled = labelPer() === 'filament' ? shelfUnlabeled(stock) : stock.filter(s => !s.labeled).length;
   if ($('#labelsCount')) $('#labelsCount').textContent = unlabeled ? String(unlabeled) : '';
-  if ($('#labelsBtn')) $('#labelsBtn').title = `Print spool labels${unlabeled ? ` (${unlabeled} spool${unlabeled === 1 ? '' : 's'} not labeled yet)` : ''}: only the spools that don't have one yet, all of them, or the ones you pick`;
+  if ($('#labelsBtn')) $('#labelsBtn').title = labelPer() === 'filament' ? `Print shelf labels, one per filament${unlabeled ? ` (${unlabeled} filament${unlabeled === 1 ? '' : 's'} without one yet)` : ''}, or spool labels` : `Print spool labels${unlabeled ? ` (${unlabeled} spool${unlabeled === 1 ? '' : 's'} not labeled yet)` : ''}: only the spools that don't have one yet, all of them, or the ones you pick`;
   $('#stats').innerHTML = `<span><b>${stock.length}</b> spools</span><span><b>${fmtKg(stock.reduce((t, s) => t + s.rem, 0))}</b> on hand</span>${ordered ? `<button class="btn small primary" data-ordall title="Mark the filament on order as arrived (Sealed, in stock), or remove cancelled orders">📦 ${ordered} on order · Mark arrived…</button>` : ''}`;
   document.querySelectorAll('#tabs a').forEach(a => {
     a.classList.toggle('on', a.dataset.view === ui.view);
@@ -1255,9 +1255,24 @@ function labelFormat() {
   return LB.format(state.settings.label, { ...c, dx: +c.w + +c.gx, dy: (c.shape === 'round' ? +c.w : +c.h) + +c.gy });
 }
 let lbJob = null;   // { items, types:Set }
-function labelItem(s, f) {
+// Two kinds of label (2.70.1): shelf labels, one per filament, for the front of the spot where it's kept (no spool
+// number or QR code), and spool labels, one per spool. The window asks which each time; the last choice is the default.
+const labelPer = () => state.settings.labelPer === 'spool' ? 'spool' : 'filament';
+// a filament has a shelf label once one was printed for it (or, from before shelf labels, for any of its spools)
+function shelfUnlabeled(stock) {
+  const byFid = Object.fromEntries(allFilaments().map(f => [f.id, f])), g = new Map();
+  for (const s of stock) if (byFid[s.fid]) { const k = shelfKey(byFid[s.fid]); g.set(k, (g.get(k) || false) || filLabeled(s.fid)); }
+  return [...g.values()].filter(v => !v).length;
+}
+const shelfKey = f => [f.brand, f.line, f.type, f.color.trim()].join('|').toLowerCase();
+const filLabeled = fid => !!(state.fil[fid]?.shelfLabeled || Object.values(state.spools).some(s => s.fid === fid && s.labeled));
+function markShelfLabeled(fids, on) {
+  for (const fid of fids) { const fx = (state.fil[fid] ||= {}); if (on) fx.shelfLabeled = nowISO(); else { delete fx.shelfLabeled; for (const s of spoolsOf(fid)) if (s.labeled) { delete s.labeled; logEv(s, 'unlabel'); } } }
+  persist(); render();
+}
+function labelItem(s, f, shelf = false) {
   const typ = TYPICAL[f.type] || {};
-  return { id: s.id, f, name: f.color, brand: [f.brand, f.line].filter(Boolean).join(' '), type: f.type, finish: f.finish,
+  return { id: shelf ? f.id : s.id, shelf, fid: f.id, f, name: f.color, brand: [f.brand, f.line].filter(Boolean).join(' '), type: f.type, finish: f.finish,
     weight: fmtKg(f.grams), noz: f.fx.nozzle || f.spec?.n || typ.nozzle || '', bed: f.fx.bed || f.spec?.b || typ.bed || '',
     dry: f.fx.dry || f.spec?.d || typ.dry || '', bg: swatchStyle(f) };
 }
@@ -1269,8 +1284,9 @@ function printLabels(ids = null) {
   const shelf = Object.values(state.spools).filter(s => IN_STOCK.has(s.status));
   if (!ids && !shelf.length) return toast('No spools to label');
   if (ids && !ids.length) return toast('No spools to label');
-  const mode = ids ? 'pick' : shelf.some(s => !s.labeled) ? 'new' : 'all';
-  lbJob = { mode, picked: new Set(ids || []), q: '', fams: [], ptype: '', sort: 'added', offTypes: new Set(), startAt: 1, outline: false, cache: new Map(), printed: null };
+  const per = labelPer();
+  const mode = ids ? 'pick' : (per === 'filament' ? shelf.some(s => !filLabeled(s.fid)) : shelf.some(s => !s.labeled)) ? 'new' : 'all';
+  lbJob = { per, mode, picked: new Set(ids || []), q: '', fams: [], ptype: '', sort: 'added', offTypes: new Set(), startAt: 1, outline: false, cache: new Map(), printed: null };
   $('#modal').innerHTML = `<button class="x" data-close>×</button><div class="lbdlg" id="lbdlg"></div>`;
   $('#overlay').classList.add('open');
   renderLabelDlg();
@@ -1280,7 +1296,22 @@ const spoolList = () => Object.values(state.spools).sort((a, b) => a.id.localeCo
 function labelItems() {
   const fil = Object.fromEntries(allFilaments().map(f => [f.id, f]));
   const picked = spoolList().filter(s => lbJob.picked.has(s.id)).map(s => s.id);
-  return LB.spoolsFor(lbJob.mode, spoolList(), { inStock: IN_STOCK, picked }).filter(s => fil[s.fid]).map(s => {
+  const shelf = lbJob.per === 'filament';
+  let list = LB.spoolsFor(shelf && lbJob.mode === 'new' ? 'all' : lbJob.mode, spoolList(), { inStock: IN_STOCK, picked }).filter(s => fil[s.fid]);
+  if (shelf) {
+    // one shelf label per color of a product: the 250 g and 1 kg spools of one color share a spot
+    const groups = new Map();
+    for (const s of list) { const k = shelfKey(fil[s.fid]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
+    return [...groups.entries()].filter(([, ss]) => lbJob.mode !== 'new' || !ss.some(s => filLabeled(s.fid))).map(([k, ss]) => {
+      if (!lbJob.cache.has('f:' + k)) {
+        const fids = [...new Set(ss.map(s => s.fid))], it = labelItem(ss[0], fil[ss[0].fid], true);
+        it.fids = fids; it.weight = [...new Set(fids.map(fid => fil[fid].grams))].sort((a, b) => b - a).map(fmtKg).join(' · ');
+        lbJob.cache.set('f:' + k, it);
+      }
+      return lbJob.cache.get('f:' + k);
+    });
+  }
+  return list.map(s => {
     if (!lbJob.cache.has(s.id)) lbJob.cache.set(s.id, labelItem(s, fil[s.fid]));
     return lbJob.cache.get(s.id);
   });
@@ -1348,24 +1379,32 @@ function renderLabelDlg() {
   const n = groups.reduce((t, g) => t + g.items.length, 0);
   const qrOn = !!BOOT.linkBase;
   // QR codes are made once per spool, only when this format has room for one
-  if (fmt.qr && qrOn) for (const it of items) if (it.qr === undefined) it.qr = labelQrUrl(it.id);
+  if (fmt.qr && qrOn) for (const it of items) if (it.qr === undefined && !it.shelf) it.qr = labelQrUrl(it.id);
   const sheetsOf = (t) => pages.filter(p => p.type === t).length;
   const shelf = spoolList().filter(s => IN_STOCK.has(s.status));
-  const unlabeled = shelf.filter(s => !s.labeled).length;
-  const never = !Object.values(state.spools).some(s => s.labeled || (s.log || []).some(e => e.type === 'label' || e.type === 'unlabel'));
+  const perFil = lbJob.per === 'filament';
+  const byFid = Object.fromEntries(allFilaments().map(f => [f.id, f])), shelfGroups = new Map();
+  for (const s of shelf) if (byFid[s.fid]) { const k = shelfKey(byFid[s.fid]); shelfGroups.set(k, (shelfGroups.get(k) || false) || filLabeled(s.fid)); }
+  const shelfFids = shelfGroups;
+  const unlabeled = perFil ? [...shelfGroups.values()].filter(v => !v).length : shelf.filter(s => !s.labeled).length;
+  const never = !perFil && !Object.values(state.spools).some(s => s.labeled || (s.log || []).some(e => e.type === 'label' || e.type === 'unlabel'));
   const modeBtn = (m, label) => `<button type="button" class="${lbJob.mode === m ? 'on' : ''}" data-lb-mode="${m}" aria-pressed="${lbJob.mode === m}">${label}</button>`;
-  const sum = !items.length ? (lbJob.mode === 'new' ? 'Every spool on the shelf has a printed label.' : lbJob.mode === 'pick' ? 'Tick the spools to print labels for.' : 'No spools on the shelf.')
-    : !n ? 'Tick at least one type.' : fmt.roll ? `${n} label${n === 1 ? '' : 's'}, one per spool.`
+  const sum = !items.length ? (lbJob.mode === 'new' ? (perFil ? 'Every filament on the shelf has a shelf label.' : 'Every spool on the shelf has a printed label.') : lbJob.mode === 'pick' ? 'Tick the spools to print labels for.' : 'No spools on the shelf.')
+    : !n ? 'Tick at least one type.' : fmt.roll ? `${n} label${n === 1 ? '' : 's'}, one per ${perFil ? 'filament' : 'spool'}.`
     : `${n} label${n === 1 ? '' : 's'} on ${pages.length} sheet${pages.length === 1 ? '' : 's'}: ${groups.map(g => `${esc(g.type)} ${sheetsOf(g.type)}`).join(' · ')}.`;
   const ae = document.activeElement, fk = ae && ae.closest && ae.closest('#lbdlg') && Object.keys(ae.dataset || {})[0];
   const focus = fk ? `[data-${fk.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}${ae.dataset[fk] ? `="${CSS.escape(ae.dataset[fk])}"` : ''}]` : '';
   const pickScroll = $('#lbpick')?.scrollTop || 0;
+  const pn = lbJob.printed ? lbJob.printedN || lbJob.printed.length : 0;   // labels printed (a shelf label can cover 2 sizes)
   box.innerHTML = `<h2>Print labels</h2>
-    <p class="muted" style="margin:0;font-size:13.5px">One label per spool. Each type gets its own sheets, colors in rainbow order (white, natural, grey and black first, browns last).</p>
-    ${lbJob.printed ? `<div class="lbask" role="status"><b>Did the ${lbJob.printed.length} label${lbJob.printed.length === 1 ? '' : 's'} print correctly?</b> Then the app remembers ${lbJob.printed.length === 1 ? 'that spool' : 'those spools'} as labeled, and “Not labeled yet” leaves ${lbJob.printed.length === 1 ? 'it' : 'them'} out next time.
-      <span class="lbact2"><button class="btn primary small" data-lb-done="yes">Yes, mark ${lbJob.printed.length === 1 ? 'it' : 'them'} as labeled</button><button class="btn small" data-lb-done="no">No, they didn’t print</button></span></div>` : ''}
+    <div class="lbper" role="group" aria-label="What the labels are for">
+      <button type="button" class="${perFil ? 'on' : ''}" data-lb-per="filament" aria-pressed="${perFil}"><b>Shelf labels</b><small>One per filament, for the spot where it's kept. Several spools of one filament get one label.</small></button>
+      <button type="button" class="${perFil ? '' : 'on'}" data-lb-per="spool" aria-pressed="${!perFil}"><b>Spool labels</b><small>One per spool, to stick on the spool, with its #number${qrOn ? ' and a QR code that opens it on your phone' : ''}.</small></button></div>
+    <p class="muted" style="margin:0;font-size:13.5px">Each type gets its own sheets, colors in rainbow order (white, natural, grey and black first, browns last).</p>
+    ${lbJob.printed ? `<div class="lbask" role="status"><b>Did the ${pn} label${pn === 1 ? '' : 's'} print correctly?</b> Then the app remembers ${pn === 1 ? `that ${perFil ? 'filament' : 'spool'}` : `those ${perFil ? 'filaments' : 'spools'}`} as labeled, and “${perFil ? 'No shelf label yet' : 'Not labeled yet'}” leaves ${pn === 1 ? 'it' : 'them'} out next time.
+      <span class="lbact2"><button class="btn primary small" data-lb-done="yes">Yes, mark ${pn === 1 ? 'it' : 'them'} as labeled</button><button class="btn small" data-lb-done="no">No, they didn’t print</button></span></div>` : ''}
     <div class="lbopts">
-      <span class="lbtop">Spools</span><div><div class="lbmodes" role="group" aria-label="Which spools">${modeBtn('new', `Not labeled yet <small>${unlabeled}</small>`)}${modeBtn('all', `All on the shelf <small>${shelf.length}</small>`)}${modeBtn('pick', `Choose… <small>${lbJob.picked.size}</small>`)}</div>
+      <span class="lbtop">${perFil ? 'Filaments' : 'Spools'}</span><div><div class="lbmodes" role="group" aria-label="Which spools">${modeBtn('new', `${perFil ? 'No shelf label yet' : 'Not labeled yet'} <small>${unlabeled}</small>`)}${modeBtn('all', `All on the shelf <small>${perFil ? shelfFids.size : shelf.length}</small>`)}${modeBtn('pick', `Choose… <small>${lbJob.picked.size}</small>`)}</div>
         ${lbJob.mode === 'new' && never && unlabeled ? `<div class="lbfirst">The app has only just started keeping track of printed labels, so it doesn’t know yet which spools already have one. If your spools are already labeled, <button type="button" class="linkbtn" data-lb-markall>mark all ${unlabeled} as labeled</button>; from now on only new spools show up here.</div>` : ''}
         ${lbJob.mode === 'pick' ? `<div class="lbpickbar"><input type="search" class="lbq" placeholder="Search: color, brand, type, #spool, location…" value="${esc(lbJob.q)}" data-lb-q aria-label="Search spools">
           <select class="sel small" data-lb-sort aria-label="Sort the list"><option value="added" ${lbJob.sort === 'added' ? 'selected' : ''}>Newest added first</option><option value="id" ${lbJob.sort === 'id' ? 'selected' : ''}>Spool number</option><option value="color" ${lbJob.sort === 'color' ? 'selected' : ''}>Color</option></select>
@@ -1380,7 +1419,7 @@ function renderLabelDlg() {
       <span>Line up</span><div>move <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.x}" data-lb-nx> mm right, <input type="number" class="lbnum" step="0.5" min="-10" max="10" value="${nudge.y}" data-lb-ny> mm down
         <label style="margin-left:12px;font-size:13.5px"><input type="checkbox" data-lb-outline ${lbJob.outline ? 'checked' : ''}> show label edges (test on plain paper)</label></div>
     </div>
-    <div class="lbsum">${sum}${fmt.qr && !qrOn ? ' <span class="muted">QR codes appear when Settings → Phone access is on.</span>' : ''}${!fmt.qr ? ' <span class="muted">No QR code: these labels are too small.</span>' : ''}</div>
+    <div class="lbsum">${sum}${fmt.qr && !qrOn && !perFil ? ' <span class="muted">QR codes appear when Settings → Phone access is on.</span>' : ''}${!fmt.qr ? ' <span class="muted">No QR code: these labels are too small.</span>' : ''}</div>
     <div class="lbprev" id="lbprev">${pages.map(p => `<div class="lbpw">${LB.pageHtml(fmt, p, { nudge, outline: lbJob.outline })}</div>`).join('') || '<p class="muted">Nothing to print.</p>'}</div>
     <p class="lbtip">In the print window choose <b>Scale: 100% / Actual size</b> (not “Fit to page”) and <b>Margins: None/Default</b>. First time with a new sheet? Print one page on plain paper with “show label edges”, hold it over a label sheet against a window, and move it with “Line up” if needed.</p>
     <div class="lbact"><button class="btn" data-close>Close</button><button class="btn primary" data-lb-print ${pages.length ? '' : 'disabled'}>🖨 Print ${fmt.roll ? `${n} label${n === 1 ? '' : 's'}` : `${pages.length} sheet${pages.length === 1 ? '' : 's'}`}</button></div>`;
@@ -1449,9 +1488,11 @@ $('#modal').addEventListener('click', e => {
 });
 $('#modal').addEventListener('click', e => {
   const t = e.target; if (!t.closest('#lbdlg') || !lbJob) return;
-  const b = t.closest('[data-lb-mode],[data-lb-markall],[data-lb-pickall],[data-lb-picknone],[data-lb-mark],[data-lb-done]');
+  const b = t.closest('[data-lb-per],[data-lb-mode],[data-lb-markall],[data-lb-pickall],[data-lb-picknone],[data-lb-mark],[data-lb-done]');
   if (!b) return;
-  if (b.dataset.lbMode) {
+  if (b.dataset.lbPer) {
+    lbJob.per = b.dataset.lbPer; state.settings.labelPer = lbJob.per; lbJob.printed = null; persist(); render();
+  } else if (b.dataset.lbMode) {
     // "Choose" starts from what the other choice would print, so it's easy to add or leave out a few
     if (b.dataset.lbMode === 'pick' && lbJob.mode !== 'pick' && !lbJob.picked.size) lbJob.picked = new Set(labelItems().map(i => i.id));
     lbJob.mode = b.dataset.lbMode; lbJob.startAt = lbJob.startAt || 1;
@@ -1463,14 +1504,21 @@ $('#modal').addEventListener('click', e => {
   else if (b.matches('[data-lb-picknone]')) lbJob.picked.clear();
   else if (b.dataset.lbMark) {
     if (!lbJob.picked.size) return toast('Tick some spools first');
-    markLabeled([...lbJob.picked], b.dataset.lbMark === 'yes');
+    if (lbJob.per === 'filament') markShelfLabeled([...new Set([...lbJob.picked].map(id => state.spools[id]?.fid).filter(Boolean))], b.dataset.lbMark === 'yes');
+    else markLabeled([...lbJob.picked], b.dataset.lbMark === 'yes');
     toast(`${lbJob.picked.size} spool${lbJob.picked.size === 1 ? '' : 's'} marked as ${b.dataset.lbMark === 'yes' ? 'labeled' : 'not labeled'}.`, 3000);
   } else if (b.dataset.lbDone) {
     const ids = lbJob.printed || []; lbJob.printed = null;
     if (b.dataset.lbDone === 'yes') {
-      markLabeled(ids, true);
-      if (lbJob.mode === 'pick') for (const id of ids) lbJob.picked.delete(id);
-      toast(`${ids.length} spool${ids.length === 1 ? '' : 's'} marked as labeled.`, 3000);
+      if (lbJob.per === 'filament') {
+        markShelfLabeled(ids, true);
+        if (lbJob.mode === 'pick') for (const id of [...lbJob.picked]) if (ids.includes(state.spools[id]?.fid)) lbJob.picked.delete(id);
+        toast('Marked as having a shelf label.', 3000);
+      } else {
+        markLabeled(ids, true);
+        if (lbJob.mode === 'pick') for (const id of ids) lbJob.picked.delete(id);
+        toast(`${ids.length} spool${ids.length === 1 ? '' : 's'} marked as labeled.`, 3000);
+      }
     }
   }
   renderLabelDlg();
@@ -1478,14 +1526,14 @@ $('#modal').addEventListener('click', e => {
 $('#modal').addEventListener('click', e => {
   if (!e.target.closest('[data-lb-print]') || !lbJob) return;
   const { fmt, groups } = labelPages();
-  const printing = groups.flatMap(g => g.items.map(i => i.id));
+  const printing = groups.flatMap(g => g.items.flatMap(i => i.shelf ? i.fids : [i.id]));
   const pages = [...document.querySelectorAll('#lbprev .lb-page')].map(pg => { const c = pg.cloneNode(true); c.style.transform = ''; return c.outerHTML; });
   const area = $('#printArea');
   area.innerHTML = `<style>${LB.pageCss(fmt)}</style>${pages.join('')}`;
   area.querySelectorAll('.lb-empty').forEach(x => x.remove());
   document.body.classList.add('printing');
   // the print window can't tell the app whether the labels came out: ask afterwards
-  const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); if (lbJob) { lbJob.printed = printing; renderLabelDlg(); $('#lbdlg')?.scrollTo?.(0, 0); } };
+  const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); if (lbJob) { lbJob.printed = printing; lbJob.printedN = groups.reduce((t, g) => t + g.items.length, 0); renderLabelDlg(); $('#lbdlg')?.scrollTo?.(0, 0); } };
   window.addEventListener('afterprint', done);
   setTimeout(() => window.print(), 50);
 });

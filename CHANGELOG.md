@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.70.1
+- **Shelf labels or spool labels**: the Print labels window asks which. **Shelf labels** are one per filament, for the
+  front of the spot where it's kept: several spools of one filament, and the 250 g and 1 kg spools of one color, get a
+  single label (no spool number or QR code). **Spool labels** are one per spool, as before. The last choice is remembered.
+- "No shelf label yet" counts filaments, not spools: a new spool of a filament that already has a shelf label doesn't
+  need another one.
+
 ## 2.70.0
 - **Spool labels show the finish** after the color name, smaller and in capitals: "Rosewood - WOOD", "Emerald Gold - GALAXY".
   A finish word already in the name moves to the end ("Silk Red Blue Green" → "Red Blue Green - SILK"); Standard shows nothing.

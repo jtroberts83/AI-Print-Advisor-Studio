@@ -133,3 +133,10 @@ test('the finish follows the color name in capitals; a finish word in the name m
   assert.match(h, /Gold<small class="lb-fin"> - SILK<\/small>/);
   assert.doesNotMatch(h, /PLA<\/span><span class="sep"> · <\/span><span class="nb">Silk/);
 });
+
+test('shelf labels (one per filament) leave out the spool number (2.70.1)', () => {
+  const x = { ...it('polymaker-pla-red', 'PLA', '#ff0000', 'Red'), shelf: true, finish: 'Matte', weight: '1 kg', bg: 'background:#f00' };
+  const h = L.labelHtml(L.format('5160'), x);
+  assert.doesNotMatch(h, /lb-id/);
+  assert.match(h, /<span class="nb">PLA<\/span>/);
+});
