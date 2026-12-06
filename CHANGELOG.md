@@ -1,9 +1,14 @@
 # Changelog
 
+## 2.73.1
+- **Turned labels use their space**: a full-width swatch on top, the color name large under it (the same size on every
+  label; only a long name shrinks to fit), then the details beside a big QR code in the bottom-right corner (no empty band between them).
+- Label details are never cut off at the edge: each line is checked, so a long line shrinks the text instead of being
+  clipped.
+
 ## 2.73.0
 - **Turn rectangular labels**: a "Turn" tick box in the Print labels window stands the labels on end, so 2⅝ × 2 in
-  labels become 2 in wide × 2⅝ in tall, with the swatch and QR code at one end and the name and details along the
-  length. Remembered for each label sheet. Turned labels can have a QR code on shelf labels too.
+  labels become 2 in wide × 2⅝ in tall, with the swatch, the name and a QR code laid out for the tall shape. Remembered for each label sheet. Turned labels can have a QR code on shelf labels too.
 - New sheet: **Premium Label Supply PLS289**, 2 × 2 in squares, 20 per sheet (4 across with no gap, 5 down), with the
   corner QR code layout.
 

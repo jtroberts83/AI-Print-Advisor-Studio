@@ -173,6 +173,13 @@
     }
     // 2½ in squares with the corner QR option (2.71): the swatch across the top, the name and facts bottom-left, the
     // QR code (when on) in the bottom-right corner
+    if (fmt.corner && h > w * 1.15) {
+      // tall labels (a 2⅝ × 2 in label turned on end, 2.73.1): the swatch across the top, the name big across the
+      // full width under it, then the facts beside a big QR code in the bottom-right corner
+      const top = ih * 0.4, nameH = ih * 0.18, bot = ih - top - nameH - 2 * gap, q = hasQr ? Math.min(bot, iw * 0.47) : 0;
+      return `<div class="lb lb-port lb-corner lb-tall" style="${box}">${sw(iw, top)}<div class="lb-t lb-nrow" style="flex:none;height:${nameH.toFixed(3)}in"><b class="lb-name">${nameHtml(it)}</b></div>`
+        + `<div class="lb-row" style="gap:${gap.toFixed(3)}in;height:${bot.toFixed(3)}in"><div class="lb-t">${factLines(fmt, it, false)}</div>${qrImg(q)}</div></div>`;
+    }
     if (fmt.corner) {
       const top = ih * 0.46, bot = ih - top - gap, q = hasQr ? Math.min(bot, iw * (w < 2.3 ? 0.38 : 0.42)) : 0;   // 2 in labels: a bit more room for the text
       return `<div class="lb lb-port lb-corner" style="${box}">${sw(iw, top)}<div class="lb-row" style="gap:${gap.toFixed(3)}in;height:${bot.toFixed(3)}in">${text(false)}${qrImg(q)}</div></div>`;
@@ -187,7 +194,7 @@
   const canRotate = (fmt) => !!fmt && fmt.kind !== 'round' && fmt.shape !== 'round' && Math.abs(fmt.w - fmt.h) > 0.15;
   function cellHtml(fmt, it) {
     if (!fmt.rotate) return labelHtml(fmt, it);
-    const tall = { ...fmt, w: fmt.h, h: fmt.w, rotate: false, lay: 'port' };
+    const tall = { ...fmt, w: fmt.h, h: fmt.w, rotate: false, lay: 'port', corner: true };
     return `<div class="lb-rot" style="width:${fmt.h}in;height:${fmt.w}in;transform:translate(${fmt.w}in,0) rotate(90deg)">${labelHtml(tall, it)}</div>`;
   }
   // One printed page. nudge = { x, y } in mm (positive = right / down); outline draws the label edges (for a test
@@ -216,7 +223,7 @@
     // (a one-line name is an inline block, so its own width is the text's width)
     const wide = (el) => getComputedStyle(el).whiteSpace === 'nowrap' ? el.scrollWidth <= el.parentElement.clientWidth * 0.94 : el.scrollWidth <= el.clientWidth + 0.5;
     const used = (el) => { const a = el.firstElementChild, b = el.lastElementChild; return a ? b.offsetTop + b.offsetHeight - a.offsetTop : 0; };
-    const tall = (el) => used(el) <= el.clientHeight * 0.96 && el.scrollHeight <= el.clientHeight + 0.5;
+    const tall = (el) => used(el) <= el.clientHeight * 0.96 && el.scrollHeight <= el.clientHeight + 1;
     for (const lb of rootEl.querySelectorAll('.lb')) {
       const boxes = [...lb.querySelectorAll('.lb-t')];
       const els = boxes.flatMap(t => [...t.querySelectorAll('.lb-name, .lb-fit')]);
@@ -225,12 +232,21 @@
       const set = (px) => { for (const el of els) el.style.fontSize = (el.classList.contains('lb-name') ? Math.min(px * 1.45, capPx * 1.45) : px) + 'px'; };
       const inner = lb.querySelector('.lb-rin');
       const names = els.filter(el => el.classList.contains('lb-name'));
-      const body = boxes.filter(t => !t.classList.contains('lb-rtop'));
+      const body = boxes.filter(t => !t.classList.contains('lb-rtop') && !t.classList.contains('lb-nrow'));   // a name row is sized after
       // every line fits across too (a line of facts can't break inside "Nozzle 205–235 °C", the finish can't wrap)
-      const fits = () => body.every(tall) && body.every(t => t.scrollWidth <= t.clientWidth + 0.5) && names.every(wide) && (!inner || inner.scrollHeight <= inner.clientHeight + 0.5);
+      const lines = els.filter(el => el.classList.contains('lb-fit'));
+      const fits = () => body.every(tall) && body.every(t => t.scrollWidth <= t.clientWidth + 1) && lines.every(el => el.scrollWidth <= el.clientWidth + 1) && names.filter(n => !n.closest('.lb-nrow')).every(wide) && (!inner || inner.scrollHeight <= inner.clientHeight + 0.5);
       let lo = minPx, hi = capPx;
       set(hi);
       if (!fits()) { for (let i = 0; i < 9; i++) { const mid = (lo + hi) / 2; set(mid); if (fits()) lo = mid; else hi = mid; } set(lo); }
+      // a name with its own row (tall labels) then grows as big as that row allows
+      const nrow = lb.querySelector('.lb-nrow'), nm = nrow && nrow.querySelector('.lb-name');
+      if (nm) {
+        const ok = () => nrow.scrollHeight <= nrow.clientHeight + 1 && nrow.scrollWidth <= nrow.clientWidth + 1 && wide(nm);
+        let a = minPx, b = capPx * 1.85;   // the same size for most names: short ones don't balloon ("White")
+        for (let i = 0; i < 9; i++) { const mid = (a + b) / 2; nm.style.fontSize = mid + 'px'; if (ok()) a = mid; else b = mid; }
+        nm.style.fontSize = a + 'px';
+      }
     }
   }
 
