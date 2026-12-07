@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.74.1
+- Fixed: on turned labels, the bottom row of every sheet printed without its details and QR code (the label was
+  split across the page break when printing several sheets).
+
 ## 2.74.0
 - **No more half-empty label sheets**: printing labels for all your filament types no longer starts a new sheet for
   each type. The types follow each other on the same sheets, and one label at the start of each type shows its name in

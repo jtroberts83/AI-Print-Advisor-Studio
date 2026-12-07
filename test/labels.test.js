@@ -180,7 +180,8 @@ test('rectangular labels can be stood on end; PLS289 2 in squares (2.73)', () =>
   const x = { ...it('pm-red', 'PLA', '#f00', 'Red'), weight: '1 kg', bg: 'background:#f00' };
   const page = L.paginate(f, L.groupByType([x]), 1)[0];
   const h = L.pageHtml(f, page);
-  assert.match(h, /class="lb-rot" style="width:2in;height:2.625in;transform:translate\(2.625in,0\) rotate\(90deg\)"/);
+  // the unturned box must not reach below the label (on the bottom row it would be split onto the next printed page)
+  assert.match(h, /class="lb-rot" style="top:-0.625in;width:2in;height:2.625in;transform:translate\(2.625in,0.625in\) rotate\(90deg\)"/);
   assert.match(h, /class="lb lb-port lb-corner lb-tall" style="width:2in;height:2.625in/);
   const p = L.format('pls289');
   assert.strictEqual(L.perPage(p), 20);

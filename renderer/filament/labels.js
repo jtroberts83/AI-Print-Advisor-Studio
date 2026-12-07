@@ -215,7 +215,10 @@
   function cellHtml(fmt, it) {
     if (!fmt.rotate) return labelHtml(fmt, it);
     const tall = { ...fmt, w: fmt.h, h: fmt.w, rotate: false, lay: 'port', corner: true };
-    return `<div class="lb-rot" style="width:${fmt.h}in;height:${fmt.w}in;transform:translate(${fmt.w}in,0) rotate(90deg)">${labelHtml(tall, it)}</div>`;
+    // the unturned box ends at the label's bottom edge (it sticks out above instead): a box reaching past the bottom of
+    // the sheet gets split off onto the next page when printing, and the bottom row lost its details and QR code (2.74.1)
+    const d = +(fmt.w - fmt.h).toFixed(4);
+    return `<div class="lb-rot" style="top:${-d}in;width:${fmt.h}in;height:${fmt.w}in;transform:translate(${fmt.w}in,${d}in) rotate(90deg)">${labelHtml(tall, it)}</div>`;
   }
   // One printed page. nudge = { x, y } in mm (positive = right / down); outline draws the label edges (for a test
   // print on plain paper).
