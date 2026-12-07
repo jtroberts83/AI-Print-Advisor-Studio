@@ -1404,7 +1404,6 @@ function renderLabelDlg() {
   const qrOn = !!BOOT.linkBase;
   // QR codes are made once per spool, only when this format has room for one
   if (fmt.qr && qrOn) for (const it of items) if (it.qr === undefined && (!it.shelf || fmt.qrOpt)) it.qr = labelQrUrl(it.shelf ? `f/${it.fid}` : `s/${it.id}`);
-  const sheetsOf = (t) => pages.filter(p => p.type === t).length;
   const shelf = spoolList().filter(s => IN_STOCK.has(s.status));
   const perFil = lbJob.per === 'filament';
   const byFid = Object.fromEntries(allFilaments().map(f => [f.id, f])), shelfGroups = new Map();
@@ -1415,7 +1414,7 @@ function renderLabelDlg() {
   const modeBtn = (m, label) => `<button type="button" class="${lbJob.mode === m ? 'on' : ''}" data-lb-mode="${m}" aria-pressed="${lbJob.mode === m}">${label}</button>`;
   const sum = !items.length ? (lbJob.mode === 'new' ? (perFil ? 'Every filament on the shelf has a shelf label.' : 'Every spool on the shelf has a printed label.') : lbJob.mode === 'pick' ? 'Tick the spools to print labels for.' : 'No spools on the shelf.')
     : !n ? 'Tick at least one type.' : fmt.roll ? `${n} label${n === 1 ? '' : 's'}, one per ${perFil ? 'filament' : 'spool'}.`
-    : `${n} label${n === 1 ? '' : 's'} on ${pages.length} sheet${pages.length === 1 ? '' : 's'}: ${groups.map(g => `${esc(g.type)} ${sheetsOf(g.type)}`).join(' · ')}.`;
+    : `${n} label${n === 1 ? '' : 's'} on ${pages.length} sheet${pages.length === 1 ? '' : 's'}: ${groups.map(g => `${esc(g.type)} ${g.items.length}`).join(' · ')}.${groups.length > 1 ? ' The types follow each other on the same sheets; a label with the type’s name starts each one.' : ''}`;
   const ae = document.activeElement, fk = ae && ae.closest && ae.closest('#lbdlg') && Object.keys(ae.dataset || {})[0];
   const focus = fk ? `[data-${fk.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}${ae.dataset[fk] ? `="${CSS.escape(ae.dataset[fk])}"` : ''}]` : '';
   const pickScroll = $('#lbpick')?.scrollTop || 0;

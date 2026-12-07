@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.74.0
+- **No more half-empty label sheets**: printing labels for all your filament types no longer starts a new sheet for
+  each type. The types follow each other on the same sheets, and one label at the start of each type shows its name in
+  big letters ("PCTG", "labels · 1") to mark where it begins. A full library on 2 × 2 in labels now takes 14 sheets instead of 17.
+
 ## 2.73.1
 - **Turned labels use their space**: a full-width swatch on top, the color name large under it (the same size on every
   label; only a long name shrinks to fit), then the details beside a big QR code in the bottom-right corner (no empty band between them).

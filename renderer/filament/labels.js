@@ -92,16 +92,31 @@
         .map(x => x.it) }));
   }
 
-  // The printed pages: each type starts on a new sheet; `startAt` (1-based) skips the used labels of a partly used
-  // first sheet. Returns [{ type, sheet, sheets, cells: [item | null] }]. On a roll every label is its own page.
+  // The printed pages (2.74): the types follow each other on the same sheets, each one led by a divider label with
+  // the type's name ("PCTG labels"), so no sheet goes out with only one or two labels on it. A divider never sits
+  // alone in the last spot of a sheet. `startAt` (1-based) skips the used labels of a partly used first sheet.
+  // Returns [{ type ("PLA, PETG"), types, sheet, sheets, cells: [item | divider | null] }]. On a roll every label
+  // is its own page (nothing is wasted there, so no dividers).
   function paginate(fmt, groups, startAt = 1) {
     const per = perPage(fmt), pages = [];
-    let skip = fmt.roll ? 0 : Math.max(0, Math.min(per - 1, (startAt | 0) - 1));
+    if (fmt.roll) {
+      for (const g of groups) g.items.forEach((it, i) => pages.push({ type: g.type, types: [g.type], sheet: i + 1, sheets: g.items.length, cells: [it] }));
+      return pages;
+    }
+    const cells = Array(Math.max(0, Math.min(per - 1, (startAt | 0) - 1))).fill(null), typeOf = new Map();
+    const dividers = groups.length > 1;
     for (const g of groups) {
-      const cells = [...Array(skip).fill(null), ...g.items];
-      skip = 0;
-      const n = Math.ceil(cells.length / per);
-      for (let i = 0; i < n; i++) pages.push({ type: g.type, sheet: i + 1, sheets: n, cells: cells.slice(i * per, (i + 1) * per) });
+      if (dividers) {
+        if (cells.length % per === per - 1) cells.push(null);
+        const d = { divider: true, type: g.type, count: g.items.length };
+        typeOf.set(d, g.type); cells.push(d);
+      }
+      for (const it of g.items) { typeOf.set(it, g.type); cells.push(it); }
+    }
+    const n = Math.ceil(cells.length / per);
+    for (let i = 0; i < n; i++) {
+      const c = cells.slice(i * per, (i + 1) * per), types = [...new Set(c.filter(Boolean).map(x => typeOf.get(x)))];
+      pages.push({ type: types.join(', '), types, sheet: i + 1, sheets: n, cells: c });
     }
     return pages;
   }
@@ -151,6 +166,11 @@
   const layoutOf = (fmt) => fmt.kind === 'round' || fmt.shape === 'round' ? 'round' : fmt.lay ? fmt.lay : fmt.w >= 1.25 * fmt.h ? 'land' : 'port';
   function labelHtml(fmt, it) {
     const { w, h } = fmt, lay = layoutOf(fmt);
+    if (it.divider) {   // where a new type starts on the sheet: the type's name, big
+      const len = Math.max(3, String(it.type).length), big = Math.min(h * 0.42, w * 0.86 / (len * 0.62), w * 0.42) * 72;
+      return `<div class="lb lb-div${lay === 'round' ? ' lb-round' : ''}" style="width:${w}in;height:${h}in"><b style="font-size:${big.toFixed(1)}pt">${escH(it.type)}</b>`
+        + `<span style="font-size:${Math.max(6, Math.min(big * 0.36, 14)).toFixed(1)}pt">labels · ${it.count}</span></div>`;
+    }
     const bg = escH(it.bg || 'background:#ccc');
     const hasQr = !!(fmt.qr && it.qr);
     const qrImg = (q) => hasQr ? `<img class="lb-qr" alt="" src="${it.qr}" style="width:${q.toFixed(3)}in;height:${q.toFixed(3)}in">` : '';
@@ -210,7 +230,7 @@
       const pos = `left:${(fmt.x0 + c * fmt.dx + nx).toFixed(4)}in;top:${(fmt.y0 + r * fmt.dy + ny).toFixed(4)}in;width:${fmt.w}in;height:${fmt.h}in`;
       return `<div class="lb-cell${it ? '' : ' lb-empty'}${fmt.kind === 'round' ? ' lb-c-round' : ''}" style="${pos}">${it ? cellHtml(fmt, it) : ''}</div>`;
     }).join('');
-    const head = `<div class="lb-head" style="top:${Math.max(0.12, fmt.y0 / 2 - 0.07).toFixed(3)}in">${escH(page.type)} · sheet ${page.sheet} of ${page.sheets}</div>`;
+    const head = `<div class="lb-head" style="top:${Math.max(0.12, fmt.y0 / 2 - 0.07).toFixed(3)}in">${escH((page.types || [page.type]).join(' · '))} · sheet ${page.sheet} of ${page.sheets}</div>`;
     return `<div class="lb-page${outline ? ' lb-outline' : ''}" style="width:8.5in;height:11in">${head}${cells}</div>`;
   }
   const pageCss = (fmt) => fmt.roll ? `@page{size:${fmt.w}in ${fmt.h}in;margin:0}` : '@page{size:8.5in 11in;margin:0}';

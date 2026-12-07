@@ -38,20 +38,29 @@ test('same color spools stay together in spool order', () => {
   assert.deepStrictEqual(g[0].items.map(x => x.id), ['025', '027', '003']);
 });
 
-test('each type gets its own sheets, in type order; start-at skips labels on the first sheet only', () => {
+test('types follow each other on the same sheets, each led by a divider label; start-at skips labels on the first sheet only', () => {
   const items = [];
   for (let i = 0; i < 32; i++) items.push(it(`p${String(i).padStart(2, '0')}`, 'PLA', '#ff0000', 'R'));
   items.push(it('t1', 'TPU', '#000000', 'K'), it('g1', 'PETG', '#00ff00', 'G'));
   const groups = L.groupByType(items);
   assert.deepStrictEqual(groups.map(g => g.type), ['PLA', 'PETG', 'TPU']);
-  const fmt = L.format('5160');
+  const fmt = L.format('5160');                                   // 30 per sheet
   const pages = L.paginate(fmt, groups, 5);
-  assert.deepStrictEqual(pages.map(p => [p.type, p.sheet, p.sheets]), [['PLA', 1, 2], ['PLA', 2, 2], ['PETG', 1, 1], ['TPU', 1, 1]]);
-  assert.deepStrictEqual(pages[0].cells.slice(0, 5).map(Boolean), [false, false, false, false, true]);
-  assert.strictEqual(pages[1].cells.length, 32 + 4 - 30);
-  assert.strictEqual(pages[2].cells[0].id, 'g1');                // later types start at the first label
+  // 4 skipped + (1 + 32) PLA + (1 + 1) PETG + (1 + 1) TPU = 41 cells → 2 sheets, not 4
+  assert.deepStrictEqual(pages.map(p => [p.type, p.sheet, p.sheets]), [['PLA', 1, 2], ['PLA, PETG, TPU', 2, 2]]);
+  assert.deepStrictEqual(pages[0].cells.slice(0, 6).map(c => c ? (c.divider ? 'D' : c.id) : null), [null, null, null, null, 'D', 'p00']);
+  assert.deepStrictEqual(pages[0].cells[4], { divider: true, type: 'PLA', count: 32 });
+  assert.deepStrictEqual(pages[1].cells.slice(-4).map(c => c.divider ? 'D:' + c.type : c.id), ['D:PETG', 'g1', 'D:TPU', 't1']);
+  // a divider never sits alone in the last spot of a sheet
+  const fill = []; for (let i = 0; i < 29; i++) fill.push(it(`a${i}`, 'PLA', '#ff0000', 'R'));
+  const p2 = L.paginate(fmt, L.groupByType([...fill.slice(0, 28), it('x', 'PETG', '#00ff00', 'G')]), 1);
+  assert.strictEqual(p2[0].cells[29], null);
+  assert.strictEqual(p2[1].cells[0].divider, true);
+  // one type: no divider
+  assert.ok(!L.paginate(fmt, L.groupByType(fill), 1)[0].cells.some(c => c && c.divider));
+  assert.match(L.labelHtml(fmt, pages[0].cells[4]), /lb-div[^]*>PLA<\/b>[^]*labels · 32/);
   const roll = L.paginate(L.format('roll-30334'), groups, 9);
-  assert.strictEqual(roll.length, 34);                            // one label per page, start-at ignored
+  assert.strictEqual(roll.length, 34);                            // one label per page, start-at ignored, no dividers
 });
 
 test('label HTML escapes text, puts labels on the grid and the type in the margin', () => {
