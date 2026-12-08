@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.75.0
+- **Your printer's nozzles**: pick the printer under Toolheads and materials. The app reads each toolhead's nozzle
+  (size, Standard or High Flow) and the filament loaded on it, and sets the project up for those nozzles: Snapmaker's U1
+  profile for 0.2, 0.4, 0.6 or 0.8 mm nozzles, the matching filament presets, High Flow toolheads as High Flow. Read-only.
+  Hardened steel: by size as Snapmaker ships them (0.2/0.6/0.8 mm), or set per printer in Settings.
+- **Quality–Speed slider follows the nozzle**: only the layer heights Snapmaker Orca offers for it (on 0.6 mm: 0.18,
+  0.24 and 0.30 mm; never 0.08 mm). The layer-height check and the AI's printer facts use the real nozzles too.
+- **Warnings that know the nozzle**: no abrasive-filament warning on a hardened nozzle, no wood-clogging warning on
+  0.6 mm or bigger. Sending warns when the printer's nozzles differ from the ones the print is set up for.
+- **Filament from your library**: "Library…" under each toolhead: search by color, color name, type and brand, filter by
+  color family, or sort by closest color; picks the spool and puts it on that printer's toolhead in the library.
+  "Use the filament loaded on …" fills T1–T4 from the printer.
+- **Filament used by prints**: when a print ends on one of your printers (also ones started from Orca or the printer),
+  the app asks which spools it used, with the grams per filament (a stopped print counts its share), and takes them off
+  your spools. Change it later, or turn the question off. Nothing is sent to the printer.
+
 ## 2.74.1
 - Fixed: on turned labels, the bottom row of every sheet printed without its details and QR code (the label was
   split across the page break when printing several sheets).

@@ -676,7 +676,7 @@ function evText(e) {
     case 'move': return `Moved: ${e.from} → ${e.to}`;
     case 'weigh': return `Weighed: ${e.rem} g left${e.gross != null ? ` (scale ${e.gross} g)` : ''}`;
     case 'use': return `Used ${-e.delta} g${e.note ? ' (' + e.note + ')' : ''}, ${e.rem} g left`;
-    case 'weight': return `Set remaining to ${e.rem} g`;
+    case 'weight': return `Set remaining to ${e.rem} g${e.note ? ' (' + e.note + ')' : ''}`;
     case 'tag': return `Linked ${T.tagLabel(e.id)}`;
     case 'label': return 'Label printed';
     case 'unlabel': return 'Marked as not labeled';
@@ -1674,6 +1674,76 @@ function advisorStock() {
   }
   return { app: 'filament-inventory', kind: 'print-advisor-stock', version: 1, updated: nowISO(), total: Object.keys(state.spools).length, filaments: out };
 }
+
+// ---------- For the main window (2.75): pick a filament for a toolhead, load the spool, take off what a print used ----------
+// The main window calls these through the (possibly hidden) Filament frame, so every change goes through this
+// screen's own rules (setLoc, setRem) and is saved like any other edit.
+const printerSlotName = (printer, head) => `${printer} · Toolhead ${head}`;
+function printerSlot(printer, head, create = false) {
+  const name = printerSlotName(printer, head);
+  let loc = state.locations.find(l => l.printer && l.name === name);
+  if (!loc && create) {
+    const n = Math.max(0, ...state.locations.map(l => +String(l.id).slice(1) || 0)) + 1;
+    loc = { id: 'L' + n, name, printer: true };
+    state.locations.push(loc);
+  }
+  return loc || null;
+}
+window.__filApi = {
+  // the library: filaments with spools on hand (and any spool named in `keep`, e.g. one used up by a print)
+  list(keep = []) {
+    const want = new Set(keep);
+    return allFilaments().map(f => {
+      const sp = f.spools.filter(s => IN_STOCK.has(s.status) || want.has(s.id));
+      if (!sp.length) return null;
+      return { id: f.id, brand: f.brand, line: f.line || '', type: f.type, finish: f.finish || '', color: f.color, hex: f.hex, fams: f.fams,
+        swatch: swatchStyle(f), preset: (f.spec && f.spec.preset) || null, remG: Math.round(f.remG),
+        spools: sp.map(s => ({ id: s.id, rem: Math.round(s.rem), status: s.status, loc: locName(s.loc), printerLoc: isPrinterLoc(s.loc) })) };
+    }).filter(Boolean);
+  },
+  // the spool on a printer's toolhead (by its location), or null
+  spoolAt(printer, head) {
+    const loc = printerSlot(printer, head);
+    if (!loc) return null;
+    const s = Object.values(state.spools).find(x => x.loc === loc.id && IN_STOCK.has(x.status));
+    return s ? s.id : null;
+  },
+  // put a spool on a printer's toolhead (the spool that was there goes back to "opened", as when moved by hand)
+  load(spoolId, printer, head) {
+    const s = state.spools[spoolId];
+    if (!s || !printer) return false;
+    const loc = printerSlot(printer, head, true);
+    setLoc(s, loc.id);
+    persist(); render();
+    return true;
+  },
+  // take what prints used off spools: [{ spool, grams, note }] → [{ spool, before, after }]
+  use(items) {
+    const out = [];
+    for (const it of items || []) {
+      const s = state.spools[it.spool], g = Math.round(+it.grams || 0);
+      if (!s || !(g > 0)) continue;
+      const before = s.rem;
+      setRem(s, s.rem - g, 'use', { note: it.note || 'print' });
+      out.push({ spool: s.id, before, after: s.rem });
+    }
+    if (out.length) { persist(); render(); }
+    return out;
+  },
+  // give grams back (a print's filament reassigned to another spool, or undone)
+  giveBack(items) {
+    const out = [];
+    for (const it of items || []) {
+      const s = state.spools[it.spool], g = Math.round(+it.grams || 0);
+      if (!s || !(g > 0)) continue;
+      if (s.status === 'empty') setStatus(s, 'opened', 'Print usage undone');
+      setRem(s, s.rem + g, 'weight', { note: `${g} g given back: ${it.note || 'print'}` });
+      out.push({ spool: s.id, after: s.rem });
+    }
+    if (out.length) { persist(); render(); }
+    return out;
+  },
+};
 
 // ---------- Links from this screen into the app ----------
 document.addEventListener('click', e => {

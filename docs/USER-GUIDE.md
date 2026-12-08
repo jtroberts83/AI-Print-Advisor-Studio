@@ -81,7 +81,11 @@ On the left, **Toolheads and materials** lists T1 to T4: each toolhead prints on
 
 <img src="images/19-filament-finishes.jpg" alt="The rocket with a silk red nose and fins and a galaxy engine" width="420">
 
-**Abrasive filament:** carbon fiber (CF), glass fiber (GF), glow in the dark and metal- or stone-filled filament wear out a standard brass or stainless nozzle quickly. The app warns you under the toolheads and before printing: fit a **hardened steel nozzle** on that toolhead first. It also notes special handling for wood-filled, flexible (TPU), nylon/PC and ABS/ASA filament.
+**Your printer and its nozzles:** pick the printer at the top of **Toolheads and materials** (printers are added in Settings). The app reads each toolhead's **nozzle** from it (size, and Standard or **High Flow**) and what's **loaded** on each toolhead, and sets the project up for those nozzles: Snapmaker's own U1 profile for 0.2, 0.4, 0.6 or 0.8 mm nozzles, the matching filament presets, and High Flow toolheads set up as High Flow. It only reads from the printer. Under each toolhead you see its nozzle and what's loaded; **Use the filament loaded on …** sets T1–T4 to it. The printer doesn't say whether a nozzle is **hardened steel**: Snapmaker's 0.2, 0.6 and 0.8 mm nozzles are, its 0.4 mm ones aren't, and you can change that per printer in Settings (**Nozzles**). The app remembers the printer you picked, and uses the nozzles it read last time when the printer is off.
+
+**Filament from your library:** **Library…** under a toolhead picks its filament from your Filament library. Search by color, color name, type or brand, filter by type, brand or color family, or tick **Closest to** and pick a color to sort by how close each filament's color is. A filament with several spools asks which spool. With a printer picked, the spool is moved onto that printer's toolhead in your library, so the filament your prints use comes off it (see **Filament used by prints** in section 11).
+
+**Abrasive filament:** carbon fiber (CF), glass fiber (GF), glow in the dark and metal- or stone-filled filament wear out a standard brass or stainless nozzle quickly. The app warns you under the toolheads and before printing: fit a **hardened steel nozzle** on that toolhead first. With a printer picked, the warning only shows when that toolhead's nozzle isn't hardened, and the wood-filled warning only when the nozzle is smaller than 0.6 mm. It also notes special handling for flexible (TPU), nylon/PC and ABS/ASA filament.
 
 **See it in place:** the 🏠 picker at the bottom of the 3D view puts the model in a setting at its true size: a garden table, a bedroom wall shelf, a fireplace mantel, the front porch by the door, a Thanksgiving table, Christmas, a desk, a kitchen counter, Halloween or a kids' room shelf. Drag to turn the model (the setting stays put), scroll to zoom, and pick **Day, Evening or Night** (at night the room's own lights come on and glow-in-the-dark filament glows). **True size** shows it at its real size; click it for **Fill the view**. The **Photos** group has 8 real photo settings (Christmas, dining tables, wall shelves, winter snow, a marble kitchen counter): the model stands on the table or shelf; **⇲ Adjust** changes its size, where it stands (left / right, back / front) and the brightness of the photo and of the model (**Accent lights** dims or turns off the room's own lamps, candles and under-cabinet lights; in a photo, the lights in the picture, which keep shining at night; and **Glow intensity** when a filament is glow in the dark; at **Night** it glows, with its light on the table). **My photo → Add a photo…** uses your own photo as the backdrop (sliders set the model's size and place). **📷 Save picture** saves the view as an image.
 
@@ -114,6 +118,8 @@ How a model sits on the bed changes everything. Parts printed over thin air (**o
 Under **What matters more?**, slide toward **Quality** (smoother surfaces, slower) or **Speed** (faster, visible lines). The middle is a good everyday choice.
 
 The slider applies wherever the app writes the model: **Convert & save as 3MF (no AI)**, **Open in Snapmaker Orca**, and the recommendations. Away from the middle it uses Snapmaker's own U1 profile for that layer height (Finest, Fine, Fast, Fastest), and the saved project names it (for example **0.28mm Standard @Snapmaker U1 (0.4 nozzle)**), so Snapmaker Orca shows the quality you chose. In the middle (**Balanced**) the model keeps the layer height and settings it came with.
+
+**Other nozzle sizes:** with a printer picked that has 0.2, 0.6 or 0.8 mm nozzles, the slider offers only the layer heights Snapmaker Orca has for that nozzle. On 0.6 mm nozzles: **Finest** 0.18 mm, **Fine** 0.24 mm, **Balanced** 0.30 mm (Snapmaker's standard for 0.6 mm) and **Fastest** 0.30 mm with 2 walls and light infill; a 0.6 mm nozzle can't print 0.08 mm layers, so that's never offered. **Compare versions** offers the same steps.
 
 Optionally, tell the app **what the part is for** ("a toy for my kid", "holds weight", "display piece"). The advice takes it into account.
 
@@ -329,6 +335,10 @@ On the phone you can search and browse, update spools (open, empty, move to a dr
 Color remix and the "What to buy" box use what's in your library, so keeping it up to date pays off.
 
 ---
+
+### Filament used by prints
+
+When a print on one of your printers ends (finished, cancelled or failed), the app asks which spools it used: **Filament used by prints** lists each filament the print used, its grams (a stopped print counts the share it got through) and the toolhead, with the spool it most likely came from: the one on that toolhead in your library, else your closest match. **Change…** picks another spool, you can correct the grams, and **Take it off these spools** takes them off (the spool's history says which print). **Don't count this print** skips it. Prints you've counted are under **Earlier prints**: **Change which spools…** gives the grams back to the old spools and takes them off the new ones. The app checks your printers' job history every minute while it's open, and asks about prints that ended while it was closed when you next open it. It only reads from the printers. This is on when your library has filament of your own; turn it off with **Ask me which spools after every print** (and open it any time from **Filament used by prints…** under Toolheads).
 
 ### Prices
 

@@ -1,5 +1,7 @@
 // Builds the request to Claude and validates the structured answer.
 const { FIT_RULE } = require('./fit');
+const { getMachine } = require('./machine');
+const { describeHeads, layerRange } = require('./nozzles');
 const { PROMPT_RULE: INTERFACE_RULE } = require('./interface');
 const { CATALOG, BY_KEY, validate, normalize } = require('./orca-settings');
 
@@ -7,7 +9,7 @@ const PRINTER = {
   name: 'Snapmaker U1',
   facts: [
     'CoreXY, 270 x 270 x 270 mm build volume, textured PEI flexible steel plate, no heated chamber',
-    'SnapSwap toolchanger: 4 independent toolheads (T1-T4), each with its own 0.4 mm stainless nozzle, ~5 s tool swaps',
+    'SnapSwap toolchanger: 4 independent toolheads (T1-T4), each with its own nozzle, ~5 s tool swaps',
     'Each color has its own nozzle, so there is no purging between colors; idle heads sit at standby temperature and can ooze, which is what the prime tower cleans',
     'Max toolhead speed 500 mm/s, max acceleration 20,000 mm/s², hotend max flow ~32 mm³/s, max nozzle 300 °C, max bed 100 °C',
     'Klipper firmware, sliced in Snapmaker Orca (an OrcaSlicer fork)',
@@ -67,11 +69,21 @@ function catalogText({ curatedOnly = false } = {}) {
   return lines.join('\n');
 }
 
+// The nozzles on the toolheads, as read from the user's printer (2.75), else the stock 0.4 mm stainless ones.
+function nozzleFact() {
+  const M = getMachine(), heads = M.heads;
+  const range = layerRange(M.nozzle || 0.4, M);
+  const sz = `${M.nozzle || 0.4} mm`;
+  if (!heads || !heads.length) return `Nozzles: ${sz} stainless steel on every toolhead (stock); layer height ${range.min}-${range.max} mm`;
+  return `Nozzles (read from the user's printer${M.printer ? `, ${M.printer}` : ''}): ${describeHeads(heads)}${heads.some(h => h.hardened) ? ' (hardened steel resists abrasive filament: carbon/glass fiber, glow-in-the-dark, metal- or stone-filled, wood)' : ' (stainless or brass: not for abrasive filament)'}${M.mixedNozzles ? `; sliced for ${sz} (the size most toolheads have)` : ''}; layer height ${range.min}-${range.max} mm on ${sz}${heads.some(h => h.flow === 'high_flow') ? '; High Flow nozzles allow higher volumetric flow on those toolheads' : ''}`;
+}
+
 function buildSystemPrompt({ compact = false } = {}) {
   return `You are an expert FDM slicing engineer helping a new 3D printing hobbyist get great results on a ${PRINTER.name}.
 
 Printer facts:
 ${PRINTER.facts.map(f => `- ${f}`).join('\n')}
+- ${nozzleFact()}
 
 You receive: geometry measured from the mesh (after any orientation already applied), scored orientation options per object, the base slicer settings (already converted to the U1 and the user's toolhead filaments), the recipe the user's Quality-to-Speed slider selected (its changes are applied automatically), real slice results of the original from Snapmaker Orca when available (time, grams, per-feature time share and volumetric flow, tool changes, slicer warnings), the user's print history from their U1s when available, and images (the slicer thumbnail plus app renders; red = faces steeper than 45° from vertical).
 
@@ -83,7 +95,7 @@ How to decide:
 - Materials: PLA prints cool and fast with strong cooling; PETG on textured PEI wants ~235-255 °C, 70-80 °C bed, 30-60% fan, and slower outer walls; don't iron PETG unless quality is the explicit goal. With mixed materials, mention the shared bed temperature and that PLA and PETG bond poorly (useful for support interfaces, bad for multi-material parts that must hold together).
 - Multi-color on the U1: no flushing between colors. The prime tower costs time and filament (see its share in the slice results); suggest trimming it rather than disabling it unless ooze is clearly not a concern.
 - Avoid lightning infill under flat top surfaces; adaptive cubic is the safer light-infill choice.
-- Snapmaker Orca rejects some combinations: 100% sparse infill only works with rectilinear, aligned rectilinear, monotonic, monotonic line, concentric, Hilbert curve, Archimedean chords or octagram spiral patterns; organic tree supports (also what tree supports use when support_style is "default") can't be used on objects with variable layer height (plate.totals.customLayering lists them; use tree_hybrid, tree_slim or tree_strong there); layer height can't exceed the 0.4 mm nozzle; high-temperature filaments (ABS, ASA, PC, PA…) can't be printed with low-temperature ones (PLA, TPU, PVA…). The app auto-corrects these, but recommend valid combinations.
+- Snapmaker Orca rejects some combinations: 100% sparse infill only works with rectilinear, aligned rectilinear, monotonic, monotonic line, concentric, Hilbert curve, Archimedean chords or octagram spiral patterns; organic tree supports (also what tree supports use when support_style is "default") can't be used on objects with variable layer height (plate.totals.customLayering lists them; use tree_hybrid, tree_slim or tree_strong there); layer height must suit the nozzle (see Nozzles above); high-temperature filaments (ABS, ASA, PC, PA…) can't be printed with low-temperature ones (PLA, TPU, PVA…). The app auto-corrects these, but recommend valid combinations.
 - Use print history: repeat what worked, avoid what failed, and say so in history_notes.
 - Only include settings whose value should change from base+recipe, plus a few high-value "check" items. Use exactly the listed keys. Values must be valid for the listed type/range/options. Filament keys need slot 1-4; process keys use slot 0.
 - plate.totals.parkedObjects counts objects the user parked off the plate; they are not printed and are excluded from all measurements. Don't mention them unless relevant.

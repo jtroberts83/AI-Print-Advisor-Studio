@@ -3,6 +3,7 @@ import { GcodePreview } from './gcode-preview.js';
 import { BUILT } from './scenes/built.js';
 import { createGlossary } from './glossary.js';
 import { initMixer } from './mixer-ui.js';
+import { initPrinterUI } from './printer-ui.js';
 import { FUZZY_DEFAULTS, FUZZY_KEYS, modeAmp, sampleLayers, sampleTop, beadGeometry, BeadView } from './fuzzy.js';
 
 const api = window.advisor;
@@ -85,11 +86,11 @@ function drawLayers() {
   // the layer heights of the printer's own presets (Finest may be 0.08 mm), else the usual steps
   const rs = (state.info && state.info.recipes) || [];
   const rec = rs.find(r => v >= r.range[0] && v <= r.range[1]);
-  const lh = (rec && rec.layer) || [0.12, 0.16, 0.2, 0.24, 0.28][v <= 15 ? 0 : v <= 38 ? 1 : v <= 61 ? 2 : v <= 84 ? 3 : 4];
+  const lh = (rec && (rec.layer || rec.shows)) || [0.12, 0.16, 0.2, 0.24, 0.28][v <= 15 ? 0 : v <= 38 ? 1 : v <= 61 ? 2 : v <= 84 ? 3 : 4];
   const px = Math.max(2, lh * 38);
   const count = Math.floor(66 / (px + 1.5));
   $('layerPreview').innerHTML = Array.from({ length: count }, () => `<span style="height:${px}px;margin-top:1.5px"></span>`).join('');
-  $('sliderNote').textContent = sliderText(v);
+  $('sliderNote').textContent = rec && rec.about && state.info.printerSetup && Math.abs((state.info.printerSetup.nozzle || 0.4) - 0.4) > 0.01 ? `${rec.name}: ${rec.about}.` : sliderText(v);
 }
 const refreshRecipe = debounce(async () => {
   if (!state.file) return;
@@ -567,6 +568,10 @@ async function rxOpenParts() {
 $('remixBtn').onclick = openRemix;
 // Color mixer (renderer/mixer-ui.js): blends of the filaments you have, the closest blend to a color, top coats
 const Mixer = initMixer({ $, esc, api, state, toast, prepare: () => prepare(), renderMaterials: () => renderMaterials(), matchPreset: (t) => matchPreset(t) });
+// the printer a print is for: its nozzles, loaded filament, library picks and print usage (2.75)
+const PrinterUI = initPrinterUI({ $, esc, api, state, toast, prepare: () => prepare(), renderMaterials: () => renderMaterials(), matchPreset: (t, p) => matchPreset(t, p),
+  deltaE: (a, b) => deltaE(a, b), drawLayers: () => drawLayers(), refreshRecipe: () => refreshRecipe(), loadFilamentFrame: () => loadFilamentFrame(),
+  startEdit: () => startToolheadEdit(), isEditing: () => TH.editing, saveSession: () => saveSession() });
 $('mixerBtn').onclick = () => Mixer.open();
 $('rxClose').onclick = () => { $('remixDialog').close(); };
 $('remixDialog').addEventListener('close', () => { viewer.showRegionColors(null); pushColors(); });
@@ -1142,8 +1147,15 @@ function matchPreset(type, preferred) {
   const list = state.info.filaments;
   if (!list.length) return '';
   if (preferred && list.some(f => f.name === preferred)) return preferred;
-  const t = String(type || 'PLA').toUpperCase().replace('PETG-HF', 'PETG HF');
-  return (list.find(f => f.group === 'Generic' && f.type.toUpperCase() === t) || list.find(f => f.type.toUpperCase() === t) || list.find(f => f.name === 'Generic PLA') || list[0]).name;
+  const want = String(type || 'PLA').replace('PETG-HF', 'PETG HF').trim(), t = want.toUpperCase();
+  const pick = (arr) => arr.length ? (arr.find(f => f.group === 'Generic') || arr[0]).name : null;
+  // the type itself ("PLA", "PETG"); then a preset named with every word ("PLA Matte", "Snapmaker PLA Wood": 2.75, from
+  // what a printer reports loaded); then the first word that is a type; then Generic PLA
+  const words = want.toLowerCase().split(/\s+/).filter(w => w && w !== 'none');
+  const named = list.filter(f => { const n = f.name.toLowerCase().replace(/@.*$/, '').split(/\s+/); return words.every(w => n.includes(w)); });
+  const firstType = words.map(w => w.toUpperCase()).find(w => list.some(f => f.type.toUpperCase() === w));
+  return pick(list.filter(f => f.type.toUpperCase() === t)) || pick(named) || (firstType && pick(list.filter(f => f.type.toUpperCase() === firstType)))
+    || (list.find(f => /^Generic PLA( @|$)/.test(f.name)) || list.find(f => f.type === 'PLA') || list[0]).name;
 }
 function initialSlots(filaments) {
   const src = filaments.length ? filaments : [{ slot: 1, type: 'PETG', color: DEFAULT_COLORS[0], preset: '' }];
@@ -1343,6 +1355,8 @@ function renderMaterials() {
     if (rm) rm.onclick = () => { state.slots = state.slots.filter(s => s !== slot); renderMaterials(); };
     row.querySelector('.sparkle-btn').onclick = (e) => openFinishMenu(e.currentTarget, slot);
   });
+  PrinterUI.decorate();
+  PrinterUI.renderPrinter();
   renderToolheadLock();
   renderCautions();
   $('addSlotBtn').classList.toggle('hidden', !TH.editing || state.slots.length >= MAX_FILAMENTS);
@@ -1449,20 +1463,27 @@ const ABRASIVE = [
   [/metal ?fill|copper|bronze|brass ?fill|steel ?fill|iron ?fill|magnetic|tungsten/i, 'metal-filled', false],
   [/marble|stone ?fill|ceramic|granite|concrete/i, 'stone- or ceramic-filled', false],
 ];
-function filamentCautions(slots) {
+// heads: the nozzles read from the picked printer (2.75): a hardened nozzle takes abrasive filament, and a 0.6 mm or
+// bigger one doesn't clog on wood or fiber, so those warnings only show where the nozzle isn't right for it
+function filamentCautions(slots, heads = null) {
   const out = [];
   for (const s of slots) {
     const text = `${s.type || ''} ${s.preset || ''} ${s.name || ''}`;
     const tool = `T${s.slot}`;
+    const h = heads ? heads.find(x => x.index === s.slot - 1) : null;
+    const nzText = h ? `${tool} has a ${h.size} mm ${h.hardened ? 'hardened steel' : 'standard'} nozzle` : '';
     const hits = ABRASIVE.filter(([re]) => re.test(text)).map(([, name, fiber]) => ({ name, fiber }));
-    if (finishOf(s) === 'glow' && !hits.some(h => h.name === 'glow-in-the-dark')) hits.push({ name: 'glow-in-the-dark', fiber: false });
+    if (finishOf(s) === 'glow' && !hits.some(x => x.name === 'glow-in-the-dark')) hits.push({ name: 'glow-in-the-dark', fiber: false });
     if (hits.length) {
-      const what = hits.map(h => h.name).join(' and ');
+      const what = hits.map(x => x.name).join(' and ');
+      const fiber = hits.some(x => x.fiber);
+      if (h && h.hardened && (!fiber || h.size >= 0.6)) continue;   // the right nozzle is on
+      if (h && h.hardened) { out.push({ kind: 'special', slot: s.slot, title: `${tool}: ${what} filament`, detail: `${nzText}, good for abrasive filament. Fiber-filled filament can still clog a ${h.size} mm nozzle now and then: 0.6 mm is safer.` }); continue; }
       out.push({ kind: 'abrasive', slot: s.slot, title: `${tool}: ${what} filament is abrasive`,
-        detail: `It wears out a standard brass or stainless steel nozzle (what most printers come with) quickly, sometimes within a few hundred grams. A worn nozzle under-extrudes and ruins prints. Fit a hardened steel (or other wear-resistant) nozzle on ${tool} before printing it.${hits.some(h => h.fiber) ? ' A 0.6 mm nozzle also clogs less with fiber-filled filament.' : ''}` });
+        detail: `${nzText ? `${nzText} (read from the printer). ` : ''}It wears out a standard brass or stainless steel nozzle (what most printers come with) quickly, sometimes within a few hundred grams. A worn nozzle under-extrudes and ruins prints. Fit a hardened steel (or other wear-resistant) nozzle on ${tool} before printing it.${fiber ? ' A 0.6 mm nozzle also clogs less with fiber-filled filament.' : ''}` });
       continue;
     }
-    if (/wood|bamboo|cork/i.test(text)) out.push({ kind: 'special', slot: s.slot, title: `${tool}: wood-filled filament`, detail: 'The wood particles can clog a 0.4 mm nozzle: a 0.6 mm nozzle is safer. Don’t leave it sitting hot in the nozzle.' });
+    if (/wood|bamboo|cork/i.test(text)) { if (!(h && h.size >= 0.6)) out.push({ kind: 'special', slot: s.slot, title: `${tool}: wood-filled filament`, detail: `${nzText ? `${nzText}. ` : ''}The wood particles can clog a ${h ? h.size : 0.4} mm nozzle: a 0.6 mm nozzle is safer. Don’t leave it sitting hot in the nozzle.` }); }
     else if (/tpu|tpe|flex|95a|85a/i.test(text)) out.push({ kind: 'special', slot: s.slot, title: `${tool}: flexible filament (TPU)`, detail: 'Print it slowly (about 20–40 mm/s) and keep retraction short, or it buckles and jams.' });
     else if (/(^|[^a-z])(pa|pa6|pa12|paht|nylon|pc)([^a-z]|$)|polycarbonate/i.test(text)) out.push({ kind: 'special', slot: s.slot, title: `${tool}: nylon or polycarbonate`, detail: 'It soaks up moisture from the air within hours: dry it first (e.g. 70–80 °C for 6 hours or more) and keep it dry while printing. It needs high temperatures; an enclosure helps.' });
     else if (/(^|[^a-z])(abs|asa)([^a-z]|$)/i.test(text)) out.push({ kind: 'special', slot: s.slot, title: `${tool}: ABS / ASA`, detail: 'It gives off fumes and warps in drafts: print in an enclosure, with the room ventilated.' });
@@ -1474,7 +1495,7 @@ function cautionsHtml(list) {
 }
 function renderCautions() {
   const used = new Set(state.analysis?.totals.extrudersUsed || state.slots.map(s => s.slot));
-  const list = filamentCautions(state.slots.filter(s => used.has(s.slot)));
+  const list = filamentCautions(state.slots.filter(s => used.has(s.slot)), state.info.printerSetup && state.info.printerSetup.heads);
   $('matCautions').innerHTML = cautionsHtml(list);
   $('matCautions').classList.toggle('hidden', !list.length);
 }
@@ -2249,10 +2270,12 @@ async function copyChecklist() {
 
 // ---------- compare slices ----------
 const VARIANT_NAMES = { original: 'Original', recommended: 'Recommended', finest: 'Finest recipe', fine: 'Fine recipe', fast: 'Fast recipe', fastest: 'Fastest recipe' };
-const RECIPE_SLIDER = { finest: 5, fine: 25, fast: 75, fastest: 95 };
+// a slider position inside each quality step (the steps depend on the printer's nozzle, 2.75)
+const RECIPE_SLIDER = new Proxy({}, { get: (_t, id) => { const r = ((state.info && state.info.recipes) || []).find(x => x.id === id); return r ? Math.round((r.range[0] + r.range[1]) / 2) : { finest: 5, fine: 25, fast: 75, fastest: 95 }[id]; } });
+const hasRecipe = (id) => { const rs = (state.info && state.info.recipes) || []; return !rs.length || rs.some(r => r.id === id); };
 function renderVariantPicks() {
   const hasPlan = !!state.result;
-  const picks = ['original', 'recommended', 'finest', 'fine', 'fast', 'fastest'];
+  const picks = ['original', 'recommended', 'finest', 'fine', 'fast', 'fastest'].filter(p => !['finest', 'fine', 'fast', 'fastest'].includes(p) || hasRecipe(p));
   const on = state.comparePicks || new Set(['original', 'recommended', 'fast']);
   state.comparePicks = on;
   $('variantPicks').innerHTML = picks.map(p => `<label><input type="checkbox" value="${p}" ${on.has(p) ? 'checked' : ''} ${p === 'recommended' && !hasPlan ? 'disabled' : ''}> ${VARIANT_NAMES[p]}</label>`).join('')
@@ -2851,7 +2874,7 @@ async function openSend(variantId) {
   renderSendVerify(job.verify);
   {
     const slots = job.filaments.map(f => { const s = state.slots.find(x => x.slot === f.index + 1) || {}; return { ...s, slot: f.index + 1, type: f.type || s.type, preset: f.preset || s.preset }; });
-    const list = filamentCautions(slots);
+    const list = filamentCautions(slots, state.info.printerSetup && state.info.printerSetup.heads);
     $('sdCautions').innerHTML = list.length ? `${cautionsHtml(list)}${list.some(c => c.kind === 'abrasive') ? '<small class="hint">Check the nozzle on the toolhead you map it to before you press Print.</small>' : ''}` : '';
     $('sdCautions').classList.toggle('hidden', !list.length);
   }
@@ -2862,7 +2885,8 @@ async function openSend(variantId) {
   $('sdVariant').textContent = def.name + (job.corrections.length ? ` (${job.corrections.length} fixed automatically)` : '');
   const last = localStorage.getItem('u1advisor.lastPrinter');
   const usable = printers.filter(x => x.online && !/printing|paused/.test(x.state));
-  SEND.printer = (usable.find(x => x.name === last) || usable[0] || printers[0] || null);
+  const picked = state.info.printerSetup && state.info.printerSetup.printer;
+  SEND.printer = (usable.find(x => x.name === picked) || usable.find(x => x.name === last) || usable[0] || printers[0] || null);
   renderSendPrinters(); renderSendFilaments();
   sdStatus(job.warnings.length ? `Slicer warning: ${job.warnings[0]}` : '');
 }
@@ -2871,6 +2895,9 @@ function printerLine(x) {
   if (!x.online) return { cls: 'off', text: `Offline: ${x.error}` };
   if (/printing|paused/.test(x.state)) return { cls: 'busy', text: `${x.state === 'paused' ? 'Paused' : 'Printing'}${x.filename ? ` ${x.filename}` : ''}${x.progress != null ? ` (${Math.round(x.progress * 100)}%)` : ''}` };
   const loaded = x.heads.filter(h => h.loaded).map(h => `T${h.index + 1} ${h.type}`).join(', ');
+  // set up for other nozzles than this printer has (2.75)
+  const nz = state.info.printerSetup && state.info.printerSetup.nozzle, sizes = [...new Set((x.nozzles || []).map(h => h.size))];
+  if (nz && sizes.length && !sizes.includes(nz)) return { cls: 'busy', text: `Has ${sizes.join(' / ')} mm nozzles, but this print is set up for ${nz} mm: pick it under Toolheads first` };
   return { cls: 'ready', text: `Ready${loaded ? `. Loaded: ${loaded}` : ''}` };
 }
 function renderSendPrinters() {
@@ -3758,6 +3785,7 @@ async function loadConfig() {
   state.config = await api.getConfig();
   state.info = state.config.slicer;
   applyLevel();
+  if (!api.demo) PrinterUI.init();
   setTimeout(showAnalyzeCost, 0);
   $('keyHint').innerHTML = state.config.aiMode === 'chat' ? 'Free chatbot mode: you’ll copy a prompt into ChatGPT, Claude or Gemini and paste the answer back.'
     : !state.config.hasKey ? `To get recommendations, create a Claude API key at <a href="${KEYS_URL}" target="_blank" rel="noopener">platform.claude.com/settings/keys</a> and paste it in <button class="link" id="keyLink">Settings</button>, or switch to the free chatbot mode there.`
@@ -4179,12 +4207,15 @@ function addPrinterRow(p = {}) {
       <input type="url" class="p-camurl hidden" placeholder="http://192.168.1.50/webcam/?action=snapshot" aria-label="Printer ${n} camera address">
       <button type="button" class="link p-ka" title="Wakes the U1's camera with the API key, like the app does every minute while it's watching">Test camera keep-alive</button>
       <span class="hint p-kastatus"></span>
+      <label title="The printer reports each nozzle's size and Standard / High Flow, but not what it's made of. Hardened steel nozzles can print abrasive filament (carbon fiber, glow in the dark…).">Nozzles <select class="p-hard" aria-label="Printer ${n} nozzle material">
+        <option value="auto">Hardened if 0.2, 0.6 or 0.8 mm (as Snapmaker ships them)</option><option value="yes">All hardened steel</option><option value="no">Not hardened (brass or stainless)</option></select></label>
     </div>`;
   row.querySelector('.p-name').value = p.name || '';
   row.querySelector('.p-url').value = p.url || '';
   const cam = p.camera || {};
   row.querySelector('.p-watch').checked = p.monitor !== false;
   row.querySelector('.p-cam').value = cam.mode || 'u1';
+  row.querySelector('.p-hard').value = p.hardened || 'auto';
   row.querySelector('.p-camurl').value = cam.url || '';
   const syncCam = () => { const m = row.querySelector('.p-cam').value; row.querySelector('.p-camurl').classList.toggle('hidden', m !== 'snapshot' && m !== 'mjpeg'); row.querySelector('.p-ka').classList.toggle('hidden', m !== 'u1'); };
   row.querySelector('.p-cam').onchange = syncCam; syncCam();
@@ -4238,13 +4269,15 @@ $('settingsDialog').addEventListener('close', async () => {
   if ($('settingsDialog').returnValue !== 'save') return;
   const model = $('modelSelect').value === 'custom' ? $('customModel').value : $('modelSelect').value;
   const printers = [...document.querySelectorAll('.printer-row')].map(r => ({ name: r.querySelector('.p-name').value.trim(), url: r.querySelector('.p-url').value.trim(), apiKey: r.querySelector('.p-key').value.trim(),
-    monitor: r.querySelector('.p-watch').checked, camera: { mode: r.querySelector('.p-cam').value, url: r.querySelector('.p-camurl').value.trim() } })).filter(p => p.url);
+    monitor: r.querySelector('.p-watch').checked, camera: { mode: r.querySelector('.p-cam').value, url: r.querySelector('.p-camurl').value.trim() }, hardened: r.querySelector('.p-hard').value })).filter(p => p.url);
   const patch = { model, printers, slicerPath: $('slicerPath').value.trim(), aiMode: (document.querySelector('input[name=aiMode]:checked') || {}).value || 'api', experience: Number($('experienceSelect').value) };
   // remember the switch only when it differs from what the level would choose, so changing level later still applies
   patch.explainWords = $('explainWords').checked === (patch.experience <= 1) ? null : $('explainWords').checked;
   if ($('apiKey').value.trim()) patch.apiKey = $('apiKey').value;
   const before = state.info.available;
-  await api.setConfig(patch);
+  const saved = await api.setConfig(patch);
+  if (saved && saved.slicer) state.info = { ...state.info, printerSetup: saved.slicer.printerSetup };
+  PrinterUI.refreshPrinters().catch(() => {});
   await saveNfcSettings();
   await saveAmazonSettings();
   await savePhoneSettings();

@@ -7,7 +7,9 @@ const { getMachine } = require('./machine');
 const HOTEND_MAX_FLOW = 32;   // mm³/s, Snapmaker U1 spec (other printers: the filament preset's rated maximum)
 // the selected printer's limits; unknown hotend flow falls back to each filament preset's own maximum
 const limits = () => { const M = getMachine(); return { flow: M.hotendMaxFlow || Infinity, nozzle: M.maxTemp || 300, bed: M.maxBed || 120, name: M.short || 'printer', M }; };
-const NOZZLE = 0.4;
+const { layerRange } = require('./nozzles');
+// the nozzle on the selected printer (2.75: read from the printer when one is picked)
+const nz = () => +getMachine().nozzle || 0.4;
 
 // Typical ranges on textured PEI. Keys are matched by prefix of the filament type.
 const MATERIAL = [
@@ -23,9 +25,9 @@ const num = (v) => parseFloat(String(v ?? '').replace('%', ''));
 
 function lineWidth(ps, key) {
   const raw = String(first(ps[key]) ?? '');
-  if (!raw || raw === '0' || raw === '0%') return lineWidth(ps, 'line_width') || NOZZLE * 1.05;
-  if (raw.endsWith('%')) return (num(raw) / 100) * NOZZLE;
-  return num(raw) || NOZZLE * 1.05;
+  if (!raw || raw === '0' || raw === '0%') return lineWidth(ps, 'line_width') || nz() * 1.05;
+  if (raw.endsWith('%')) return (num(raw) / 100) * nz();
+  return num(raw) || nz() * 1.05;
 }
 
 function runChecks({ baseSettings, changes = [], usedSlots = [1], totals = null, sliceResult = null }) {
@@ -36,7 +38,8 @@ function runChecks({ baseSettings, changes = [], usedSlots = [1], totals = null,
 
   const lh = num(first(ps.layer_height));
   const flh = num(first(ps.initial_layer_print_height));
-  if (lh && (lh < NOZZLE * 0.15 || lh > NOZZLE * 0.8)) add('warn', 'Layer height outside the nozzle’s range', `${lh} mm on a 0.4 mm nozzle; stay between 0.06 and 0.32 mm.`, ['layer_height']);
+  const lr = layerRange(nz(), getMachine());
+  if (lh && (lh < lr.min - 0.001 || lh > lr.max + 0.001)) add('warn', 'Layer height outside the nozzle’s range', `${lh} mm on a ${nz()} mm nozzle; stay between ${lr.min} and ${lr.max} mm.`, ['layer_height']);
   if (flh && (flh < 0.1 || flh > 0.35)) add('warn', 'Unusual first layer height', `${flh} mm. 0.2–0.3 mm sticks most reliably.`, ['initial_layer_print_height']);
 
   // volumetric flow per speed setting, against each used filament's cap and the hotend

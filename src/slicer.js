@@ -156,6 +156,22 @@ const sha = (...parts) => { const h = crypto.createHash('sha1'); for (const p of
 const first = (v, i = 0) => (Array.isArray(v) ? v[Math.min(i, v.length - 1)] : v);
 
 // Index of the nozzle variant the designer used, for projects in Bambu Studio's per-variant format; null otherwise.
+// The nozzle flow type per toolhead (Snapmaker Orca's nozzle_volume_type / filament_volume_type: "standard" or
+// "high_flow"), from the nozzles the printer reported. Only where the profile has these settings. A note when changed.
+function applyNozzleFlow(ps, heads) {
+  if (!Array.isArray(heads) || !heads.length || !Array.isArray(ps.nozzle_volume_type)) return '';
+  const support = [].concat(ps.printer_flow_support || []);
+  const changed = [];
+  for (const h of heads) {
+    if (h.index >= ps.nozzle_volume_type.length) continue;
+    const want = h.flow === 'high_flow' && (!support.length || support.includes('high_flow')) ? 'high_flow' : 'standard';
+    if (ps.nozzle_volume_type[h.index] !== want) { ps.nozzle_volume_type[h.index] = want; changed.push(h); }
+    if (Array.isArray(ps.filament_volume_type) && h.index < ps.filament_volume_type.length) ps.filament_volume_type[h.index] = want;
+  }
+  const hf = changed.filter(h => h.flow === 'high_flow');
+  return hf.length ? `Set up ${hf.map(h => `T${h.index + 1}`).join(', ')} for High Flow nozzle${hf.length === 1 ? '' : 's'} (read from the printer).` : '';
+}
+
 function variantIndex(ps) {
   if (!ps || !Array.isArray(ps.print_extruder_variant) || ps.print_extruder_variant.length < 2) return null;
   const type = Array.isArray(ps.extruder_type) ? ps.extruder_type[0] : ps.extruder_type;
@@ -271,7 +287,10 @@ class Slicer {
     }
     // already set up for the selected printer? (name, or the same printer model, e.g. a user's copy of the preset)
     const target = this.targetMachine, M = getMachine();
-    const isU1 = !!ps && (String(ps.printer_settings_id || '') === target || (!!M.model && String(ps.printer_model || '') === M.model) ||
+    // (and for the same nozzle size: a 0.4 mm project on a printer with 0.6 mm nozzles is converted, 2.75)
+    const srcNz = ps ? parseFloat(first(ps.nozzle_diameter)) : NaN;
+    const sameNz = !(srcNz > 0) || Math.abs(srcNz - (+M.nozzle || 0.4)) < 0.01;
+    const isU1 = !!ps && sameNz && (String(ps.printer_settings_id || '') === target || (!!M.model && String(ps.printer_model || '') === M.model) ||
       (target === DEFAULT_MACHINE && (/U1/.test(String(ps.printer_settings_id || '')) || /U1/.test(String(ps.printer_model || '')))));
     const notes = [];
     // A printer with one nozzle and no filament changer prints one material per job: put every part on
@@ -335,7 +354,8 @@ class Slicer {
     let buffer = originalBuffer;
     let mode = 'original';
     // the printer's process preset a conversion starts from (a filament swap keeps the file's own settings)
-    const procName = isU1 ? null : this.lib.processForLayer((ps && ps.layer_height ? +first(ps.layer_height) : 0.2) || 0.2);
+    // (another nozzle size: the printer's own default for its nozzle, e.g. 0.30 mm on 0.6 mm nozzles)
+    const procName = isU1 ? null : !sameNz ? this.lib.defaultProcess() : this.lib.processForLayer((ps && ps.layer_height ? +first(ps.layer_height) : 0.2) || 0.2);
     if (!same) {
       const key = sha(cliBuffer, JSON.stringify(wanted), String(isU1), this.exe || '', target, 'v2');
       const dir = path.join(this.workDir, 'prepare', key);
@@ -456,6 +476,9 @@ class Slicer {
       }
       for (const s of slots) if (s.color && s.slot <= base.filament_colour.length) base.filament_colour[s.slot - 1] = s.color.toUpperCase();
     }
+    // High Flow nozzles (read from the printer): the toolheads that have them are set up for them
+    const flowNote = applyNozzleFlow(base, M.heads);
+    if (flowNote) notes.push(flowNote);
     zip.file('Metadata/project_settings.config', JSON.stringify(base, null, 4));
     const finalBuffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     return { buffer: finalBuffer, settings: base, mode, notes, carried, slotMap, project: await load3mf(finalBuffer) };
@@ -1054,4 +1077,4 @@ function worldTris(item) {
   return out;
 }
 
-module.exports = { restoreProcessSettings, designerSettings, restoreObjectSettings, Slicer, PORTABLE, worldTris };
+module.exports = { applyNozzleFlow, restoreProcessSettings, designerSettings, restoreObjectSettings, Slicer, PORTABLE, worldTris };

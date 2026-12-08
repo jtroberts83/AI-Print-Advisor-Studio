@@ -484,13 +484,30 @@ class ProfileLibrary {
 
   defaultProcess(machineName = this.machine) {
     if (machineName === DEFAULT_MACHINE) return DEFAULT_PROCESS;
+    const all = this.processChoices(machineName);
     try {
       const m = this.flatten('machine', machineName);
       if (m.default_print_profile && this.byType.process.has(m.default_print_profile)) return m.default_print_profile;
+      // Snapmaker's U1 0.2/0.6/0.8 profiles name a default ("0.30 Standard @Snapmaker U1 (0.6 nozzle)") that's
+      // really called "0.30mm Standard @…": take the Standard preset of that layer height
+      const lh = parseFloat(m.default_print_profile);
+      if (lh > 0) {
+        const near = all.filter(n => Math.abs((this.layerOfProcess(n) || 0) - lh) < 0.005);
+        const pick = near.find(n => /Standard/i.test(n)) || near[0];
+        if (pick) return pick;
+      }
     } catch {}
-    const all = this.processChoices(machineName);
     return all.find(n => /0\.20mm Standard/.test(n)) || all[0] || null;
   }
+
+  // Switch to another printer profile of a loaded brand (the U1's 0.2/0.4/0.6/0.8 mm nozzle profiles, 2.75)
+  // without re-reading the profiles. False when that profile isn't there.
+  useMachine(name) {
+    if (!name || !this.byType.machine.has(name)) return false;
+    this.machine = name;
+    return true;
+  }
+  hasMachine(name) { return !!name && this.byType.machine.has(name); }
 
   // What the app needs to know about a printer, read from its profile.
   machineFacts(machineName = this.machine) {

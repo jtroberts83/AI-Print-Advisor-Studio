@@ -11,6 +11,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
+const { headsFromStatus } = require('./nozzles');
 
 function baseUrl(u) {
   let s = String(u || '').trim().replace(/\/+$/, '');
@@ -40,11 +41,17 @@ function toHex(c) {
 }
 
 class U1Printer {
-  constructor({ name, url, apiKey }) { this.name = name; this.base = baseUrl(url); this.apiKey = apiKey || null; }
+  constructor({ name, url, apiKey, hardened }) { this.name = name; this.base = baseUrl(url); this.apiKey = apiKey || null; this.hardened = hardened || 'auto'; }
+
+  // the printer's job history, newest first (Moonraker /server/history/list)
+  async history(limit = 20) {
+    const q = await getJson(`${this.base}/server/history/list?limit=${limit}&order=desc`, this.apiKey, 8000);
+    return (q && q.result && q.result.jobs) || [];
+  }
 
   async status() {
     try {
-      const q = await getJson(`${this.base}/printer/objects/query?print_stats&print_task_config&webhooks&virtual_sdcard`, this.apiKey, 4000);
+      const q = await getJson(`${this.base}/printer/objects/query?print_stats&print_task_config&webhooks&virtual_sdcard&extruder&extruder1&extruder2&extruder3`, this.apiKey, 4000);
       const st = (q.result && q.result.status) || {};
       const ptc = st.print_task_config || {};
       const types = ptc.filament_type || [], colors = ptc.filament_color_rgba || ptc.filament_color || [], exist = ptc.filament_exist || [];
@@ -65,6 +72,10 @@ class U1Printer {
         filename: ps.filename || null,
         progress: st.virtual_sdcard && st.virtual_sdcard.progress != null ? st.virtual_sdcard.progress : null,
         heads, hasTaskConfig: !!st.print_task_config,
+        // the nozzle on each toolhead (size, Standard / High Flow), as the printer reports it
+        nozzles: headsFromStatus(st, this.hardened || 'auto'),
+        // which toolhead each filament of the running (or last) job went to: [file filament index] = head 0-3
+        mapTable: Array.isArray(ptc.extruder_map_table) ? ptc.extruder_map_table.slice(0, 32) : null,
       };
     } catch (e) {
       const msg = e.name === 'AbortError' ? 'No response' : /fetch failed|ECONNREFUSED|EHOSTUNREACH|ENOTFOUND/i.test(e.message + (e.cause ? e.cause.code : '')) ? 'Not reachable' : e.message;

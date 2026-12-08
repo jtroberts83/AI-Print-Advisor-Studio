@@ -14,6 +14,8 @@ const fs = require('fs/promises');
 const { load3mf, analyzePlate, settingsSummary, buildPresets, applyChanges, plateMembership, compose, setBuildTransforms, plateFilaments } = require('./src/threemf');
 const { expand: expandMix, parseMixes, blendHex, addMix, assignFilament } = require('./src/mixed');
 const { getMachine, setMachine } = require('./src/machine');
+const Nozzles = require('./src/nozzles');
+const { UsageLog } = require('./src/usage');
 const { analyzeWithClaude, buildRows, buildSystemPrompt, buildUserContent } = require('./src/claude');
 const { buildChatPrompt, saveImages, parseChatAnswer } = require('./src/chatmode');
 const { ProfileLibrary, candidateExecutables, orcaSingleInstance } = require('./src/profiles');
@@ -138,7 +140,7 @@ const FAKE_PRINTER = process.env.AIPA_FAKE_PRINTER || null;
 async function getPrinters() {
   if (FAKE_PRINTER) return [{ name: 'U1 #1', url: 'http://demo-printer.invalid', apiKey: '' }];
   const cfg = await readConfig();
-  return (cfg.printers || []).map(p => ({ name: p.name, url: p.url, apiKey: dec(p.apiKey) }));
+  return (cfg.printers || []).map(p => ({ name: p.name, url: p.url, apiKey: dec(p.apiKey), hardened: p.hardened || 'auto' }));
 }
 const progress = (text) => win && win.webContents.send('progress', text);
 // startup state is kept so a page that loads after an update can still ask for it
@@ -232,12 +234,36 @@ async function setupSlicer() {
   S.slicer = new Slicer({ exe, lib: S.lib, workDir: path.join(app.getPath('userData'), 'work') });
   // the selected printer's facts drive conversion, checks and the printer check before saving or sending
   try { if (S.lib.available) setMachine(S.lib.machineFacts()); } catch (e) { logLine('printer facts unavailable:', e.message); }
+  // the printer picked for printing (2.75): its nozzles choose the profile (U1 0.2/0.4/0.6/0.8 mm)
+  try { applyPrinterSetup(cfg.printerSetup || null); } catch (e) { logLine('printer setup:', e.message); }
+}
+// The printer the print is set up for, and its toolheads' nozzles as last read from it:
+// setup = { printer, heads: [{ index, size, flow, hardened }], loaded: [{ index, type, subType, vendor, color, loaded }], at }
+// Snapmaker Orca's U1 profiles have one nozzle size for all four toolheads, so the size most toolheads have is used.
+function applyPrinterSetup(setup) {
+  if (!S.lib || !S.lib.available) return;
+  const base = S.lib.slicer.defaultMachine;
+  let name = base, mixed = false;
+  if (setup && Array.isArray(setup.heads) && setup.heads.length && /Snapmaker U1/.test(base)) {
+    const pick = Nozzles.sliceSize(setup.heads);
+    mixed = pick.mixed;
+    name = Nozzles.machineForSize(base, pick.size, (n) => S.lib.hasMachine(n)) || base;
+  }
+  if (!S.lib.useMachine(name)) S.lib.useMachine(base);
+  const heads = setup && Array.isArray(setup.heads) ? setup.heads : null;
+  setMachine({ ...S.lib.machineFacts(), heads, mixedNozzles: mixed, printer: setup ? setup.printer : null });
+}
+function printerSetupView() {
+  const M = getMachine();
+  return { printer: M.printer || null, heads: M.heads || null, mixed: !!M.mixedNozzles, nozzle: M.nozzle, profile: M.name,
+    about: M.heads ? Nozzles.describeHeads(M.heads) : `${M.nozzle} mm (not read from a printer)` };
 }
 function slicerInfo() {
   return {
     available: !!(S.slicer && S.slicer.available), exe: S.slicer ? S.slicer.exe : null, profiles: !!(S.lib && S.lib.available),
     filaments: S.lib && S.lib.available ? S.lib.filamentChoices() : [],
-    recipes: recipesFor(S.lib).map(r => ({ id: r.id, name: r.name, range: r.range, about: r.about, layer: r.layer })),
+    recipes: recipesFor(S.lib).map(r => ({ id: r.id, name: r.name, range: r.range, about: r.about, layer: r.layer, shows: r.shows || null })),
+    printerSetup: printerSetupView(),
     toolheads: getMachine().extruders || 4, multiMaterial: getMachine().multiMaterial || 'toolheads', printerShort: getMachine().short || 'printer',
   };
 }
@@ -1190,6 +1216,85 @@ ipcMain.handle('export-presets', async (_e, { changes, plateIndex, rotations }) 
 
 // ---------- sending a print to a U1 ----------
 async function printerClients() { return (await getPrinters()).filter(p => p.url).map(p => new U1Printer(p)); }
+
+// ---------- the printer a print is set up for (2.75) ----------
+// Reads the printer's nozzles (size and Standard / High Flow per toolhead) and the filament loaded on each toolhead,
+// picks the matching slicer profile, and remembers it (config printerSetup) so it still applies when the printer is
+// off. Only reads from the printer.
+async function readPrinterSetup(name) {
+  const cfg = await readConfig();
+  const p = (await getPrinters()).find(x => x.name === name && x.url);
+  if (!p) throw new Error('That printer isn’t set up in Settings.');
+  const st = await new U1Printer(p).status();
+  const old = cfg.printerSetup && cfg.printerSetup.printer === name ? cfg.printerSetup : null;
+  if (!st.online) {
+    if (old) return { setup: { ...old, heads: (old.heads || []).map(h => ({ ...h, hardened: Nozzles.isHardened(h.size, p.hardened) })) }, offline: st.error || 'Not reachable' };
+    throw new Error(`${name}: ${st.error || 'not reachable'}. Turn it on (or check its address in Settings) and try again.`);
+  }
+  return { setup: { printer: name, heads: st.nozzles || null, loaded: st.heads || [], at: new Date().toISOString() }, offline: null };
+}
+ipcMain.handle('printer-select', async (_e, name) => { await S.ready;
+  const cfg = await readConfig();
+  let r = { setup: null, offline: null };
+  if (name) r = await readPrinterSetup(String(name));
+  cfg.printerSetup = r.setup;
+  if (!r.setup) delete cfg.printerSetup;
+  await writeConfig(cfg);
+  applyPrinterSetup(r.setup);
+  return { offline: r.offline, loaded: r.setup ? r.setup.loaded || [] : [], info: slicerInfo() };
+});
+// ---------- filament used by prints (2.75) ----------
+// Every minute each printer's job history is read (and, while it prints, which toolhead each filament is on).
+// A job that's no longer in progress becomes a record; the window asks which spools it came from (unless the user
+// turned that off), and only then are grams taken off them. Read-only towards the printers.
+const Usage = new UsageLog(app.getPath('userData'));
+let usageTimer = null, usageBusy = false;
+// on by default when the library has filament of the user's own (not only the samples)
+async function usagePromptOn() {
+  const cfg = await readConfig();
+  if (typeof cfg.usagePrompt === 'boolean') return cfg.usagePrompt;
+  try {
+    const { state } = Fil.load();
+    const own = Object.values((state && state.spools) || {}).some(sp => sp && ['new', 'opened', 'drying', 'active'].includes(sp.status));
+    return own && !Fil.sampleStatus(SAMPLE_DIR).loaded;
+  } catch { return false; }
+}
+async function usagePoll() {
+  if (usageBusy) return;
+  usageBusy = true;
+  try {
+    const fresh = [];
+    for (const p of (await getPrinters()).filter(x => x.url)) {
+      const c = new U1Printer(p);
+      const st = await c.status();
+      if (!st.online) continue;
+      Usage.noteLive(p.name, st);
+      let jobs = [];
+      try { jobs = await c.history(20); } catch { continue; }
+      fresh.push(...Usage.ingest(p.name, jobs, { loaded: st.heads }));
+    }
+    await Usage.save();
+    if (fresh.length) {
+      logLine(`print usage: ${fresh.length} new job${fresh.length === 1 ? '' : 's'} (${fresh.map(r => r.key).join(', ')})`);
+      if (await usagePromptOn()) toWindow('usage-pending', { count: Usage.pending().length });
+    }
+  } catch (e) { logLine('print usage:', e.message); }
+  finally { usageBusy = false; }
+}
+function startUsageWatch() {
+  clearInterval(usageTimer);
+  usagePoll();
+  usageTimer = setInterval(usagePoll, 60000);
+  usageTimer.unref && usageTimer.unref();
+}
+ipcMain.handle('usage-list', async () => ({ pending: Usage.pending(), recent: Usage.recent(80), prompt: await usagePromptOn() }));
+ipcMain.handle('usage-resolve', async (_e, { key, applied }) => { const r = Usage.resolve(String(key), Array.isArray(applied) ? applied : null); await Usage.save(); return r; });
+ipcMain.handle('usage-setting', async (_e, on) => { const cfg = await readConfig(); cfg.usagePrompt = !!on; await writeConfig(cfg); return !!on; });
+ipcMain.handle('usage-check', async () => { await usagePoll(); return { pending: Usage.pending().length }; });
+
+ipcMain.handle('printer-choices', async () => { await S.ready;
+  return { printers: (await getPrinters()).filter(p => p.url).map(p => p.name), setup: printerSetupView() };
+});
 
 ipcMain.handle('printers-status', async () => { await S.ready;
   const clients = await printerClients();
@@ -3747,7 +3852,7 @@ ipcMain.handle('get-config', async () => { await S.ready;
     model: cfg.model || DEFAULT_MODEL, hasKey: !!(await getApiKey()), keyNeedsReentry: !!cfg.apiKey && !(await getApiKey()), aiMode: cfg.aiMode || 'api',
     experience: Number.isInteger(cfg.experience) ? cfg.experience : null, guideDone: !!cfg.guideDone, explainWords: typeof cfg.explainWords === 'boolean' ? cfg.explainWords : null,
     slicerPath: cfg.slicerPath || '', detectedSlicer: candidateExecutables()[0] || '',
-    printers: (cfg.printers || []).map(p => ({ name: p.name, url: p.url, hasKey: !!p.apiKey, monitor: p.monitor !== false, camera: p.camera || null })),
+    printers: (cfg.printers || []).map(p => ({ name: p.name, url: p.url, hasKey: !!p.apiKey, monitor: p.monitor !== false, camera: p.camera || null, hardened: p.hardened || 'auto' })),
     slicer: slicerInfo(),
     autoUpdate: cfg.autoUpdate !== false, updatesSupported: app.isPackaged,
     // the booklet is offered on a later launch, not on top of the first-launch questions
@@ -3792,10 +3897,17 @@ ipcMain.handle('set-config', async (_e, patch) => { await S.ready;
       // Print Monitor: whether to watch it, and its camera
       monitor: typeof p.monitor === 'boolean' ? p.monitor : (old.find(o => o.url === p.url.trim()) || {}).monitor !== false,
       camera: printerCamera(p.camera, (old.find(o => o.url === p.url.trim()) || {}).camera),
+      // hardened steel nozzles: 'auto' (0.2/0.6/0.8 mm are, 0.4 mm isn't: how Snapmaker ships them), 'yes' or 'no'
+      hardened: ['auto', 'yes', 'no'].includes(p.hardened) ? p.hardened : (old.find(o => o.url === p.url.trim()) || {}).hardened || 'auto',
     }));
   }
   await writeConfig(cfg);
   if (Array.isArray(patch.printers)) applyMonitorConfig().catch(e => logLine('print monitor:', e));
+  if (Array.isArray(patch.printers) && cfg.printerSetup && cfg.printerSetup.printer) {
+    const pp = cfg.printers.find(x => x.name === cfg.printerSetup.printer);
+    if (!pp) { delete cfg.printerSetup; await writeConfig(cfg); applyPrinterSetup(null); }
+    else { cfg.printerSetup.heads = (cfg.printerSetup.heads || []).map(h => ({ ...h, hardened: Nozzles.isHardened(h.size, pp.hardened) })); await writeConfig(cfg); applyPrinterSetup(cfg.printerSetup); }
+  }
   if (typeof patch.slicerPath === 'string') await setupSlicer();
   return { model: cfg.model || DEFAULT_MODEL, hasKey: !!cfg.apiKey || !!process.env.ANTHROPIC_API_KEY, aiMode: cfg.aiMode || 'api', slicer: slicerInfo() };
 });
@@ -3869,6 +3981,7 @@ else {
         const info = slicerInfo();
         startup(info.available ? `Ready. Snapmaker Orca found with ${info.filaments.length} U1 filament presets.` : 'Ready. Snapmaker Orca wasn’t found, so slicing is off until you set it in Settings.', 100, true, !info.available);
         setTimeout(() => pruneOldFiles().catch(() => {}), 15000); // housekeeping, after startup
+        if (!DEMO && !FAKE_PRINTER) setTimeout(() => startUsageWatch(), 20000);   // filament used by prints (2.75)
         if (Date.now() - t0 > 5000) logLine(`startup took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         StartProf.finish({ slowMs: 8000, log: logLine, dir: path.join(app.getPath('userData'), 'logs'), appDir: __dirname });
       } catch (e) {
