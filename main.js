@@ -55,7 +55,7 @@ const { fetchJobs, PrintLog, historyForPrompt } = require('./src/history');
 const PR = require('./src/printreport');
 const Spend = require('./src/spend');
 // Which feature an AI call belongs to, for the spending record: the window action that started it.
-const AI_FEATURES = { 'run-claude': 'Recommendations', 'parts-identify': 'Color remix: parts', 'remix-run': 'Color remix: schemes', 'remix-swap-run': 'Color remix: swap colors',
+const AI_FEATURES = { 'run-claude': 'Recommendations', 'parts-identify': 'Color remix: parts', 'remix-run': 'Color remix: schemes', 'remix-photos': 'Color remix: real photo', 'remix-swap-run': 'Color remix: swap colors',
   'shopping-find': 'Finding filament to buy', 'run-claude-objects': 'Recommendations (all objects)', 'ts-run': 'Troubleshooting', 'filament-claude': 'Filament: screenshots and photos', 'open-path': 'Print names', 'cert-ideas': 'Certificates: AI ideas', 'cutout-claude': 'Certificates: Claude photo check' };
 {
   const handle = ipcMain.handle.bind(ipcMain);
@@ -1836,6 +1836,7 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
 // ---------- filament inventory and colour remix ----------
 const Inv = require('./src/inventory');
 const Remix = require('./src/remix');
+const RemixPhoto = require('./src/remixphoto');
 const { findPatches } = require('./src/patches');
 const Parts = require('./src/parts');
 const GcodeCompat = require('./src/gcodecompat');
@@ -2675,6 +2676,7 @@ ipcMain.handle('parts-confirm', async (_e, { subject, parts, labels, pupils }) =
   const regions = Parts.partStats(S.remix.items, L, parts);
   if (!regions.length) throw new Error('No parts left to colour.');
   S.remix.parts = { subject, regions, labels: L };
+  S.remix.photoColors = null;   // read for the old parts
   S.remix.variations = [];
   const cfg = await readConfig();
   const model = cfg.model || DEFAULT_MODEL;
@@ -2682,6 +2684,43 @@ ipcMain.handle('parts-confirm', async (_e, { subject, parts, labels, pupils }) =
   return { regions, parts, labels: Object.fromEntries(L), pupilsAdded, estimates };
 });
 
+// Realistic style: real photos of the subject (web search), and each part's color read from them (src/remixphoto.js).
+// The photos are downloaded here (https, images only), shrunk and re-encoded to JPEG, so only their pixels are kept.
+// mode 'swap' (Swap colors): the "parts" are the model's toolhead colors ({ toolhead, currentColor, surfacePct })
+ipcMain.handle('remix-photos', async (_e, { images, hint, mode, toolheads } = {}) => { await S.ready;
+  const swap = mode === 'swap';
+  if (!swap && (!S.remix || !S.remix.parts)) throw new Error('Confirm the parts first.');
+  if (swap && !(Array.isArray(toolheads) && toolheads.length)) throw new Error('The model has no colors to match.');
+  const key = await getApiKey();
+  if (!key) throw new Error('Finding a photo needs a Claude API key (Settings).');
+  const cfg = await readConfig(), model = cfg.model || DEFAULT_MODEL;
+  const seg = swap ? { subject: '' } : S.remix.parts;
+  const parts = swap ? toolheads.slice(0, 16).map(t => ({ id: Math.round(+t.toolhead), name: `T${Math.round(+t.toolhead)}: the areas now ${String(t.currentColor || '').slice(0, 7)} (${Math.round(+t.surfacePct || 0)}% of the surface)`, kind: 'toolhead color' }))
+    : seg.regions.map(r => ({ id: r.id, name: r.name || r.partName, kind: r.kind, realColor: r.realColor }));
+  const all = Array.isArray(images) ? images : [];
+  progress('Searching the web for a real photo of it…');
+  const found = await RemixPhoto.searchPhotos({ apiKey: key, model, images: all.slice(0, 2), parts, modelName: printName(), hint, subject: seg.subject });
+  progress(`Loading ${found.photos.length} photo${found.photos.length === 1 ? '' : 's'}…`);
+  const { nativeImage } = require('electron');
+  const shrink = ({ base64 }) => {
+    let im = nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
+    if (im.isEmpty()) throw new Error('not an image');
+    const { width, height } = im.getSize();
+    if (width < 120 || height < 120) throw new Error('too small');
+    if (Math.max(width, height) > 1024) im = width >= height ? im.resize({ width: 1024, quality: 'best' }) : im.resize({ height: 1024, quality: 'best' });
+    return 'data:image/jpeg;base64,' + im.toJPEG(85).toString('base64');
+  };
+  const photos = await RemixPhoto.downloadPhotos(found.photos, { fetchImage: (url) => filamentFetch({ url, as: 'image' }), fetchText: (url) => filamentFetch({ url, as: 'text' }), shrink });
+  if (!photos.length) return { subject: found.subject, photos: [], colors: [], usd: found.usd, note: found.photos.length ? 'The photos it found couldn’t be loaded (the sites block it).' : 'No photo was found.' };
+  progress('Reading the colors in the photos…');
+  const shots = swap ? all.slice(0, 2) : all.slice(1, 4);   // the model in its colors / the numbered part maps
+  const colors = await RemixPhoto.readPartColors({ apiKey: key, model, photos, shots, parts, subject: found.subject || seg.subject,
+    partsAre: swap ? 'each part is one of the model’s filament colours (toolheads): all the areas painted in that colour in the model pictures' : '' });
+  if (!swap) S.remix.photoColors = Object.fromEntries(colors.map(c => [c.id, c.hex]));
+  logLine(`remix: photo search, ${photos.length} photos, ${colors.length} part colors`);
+  return { subject: found.subject, photos, colors, usd: found.usd };
+});
+ipcMain.handle('remix-photos-clear', async () => { if (S.remix) S.remix.photoColors = null; return true; });
 ipcMain.handle('remix-run', async (_e, { styles, custom, extras, material, images }) => { await S.ready;
   styles = (styles || []).filter(x => x.count > 0);
   const count = styles.reduce((t, x) => t + x.count, 0);
@@ -2697,8 +2736,11 @@ ipcMain.handle('remix-run', async (_e, { styles, custom, extras, material, image
   const pool = material && material !== 'any' ? inv.filaments.filter(f => Remix.family(f.type) === material) : inv.filaments;
   if (!pool.length) throw new Error('No filaments of that material are on hand.');
   progress(`Designing ${count} colour scheme${count === 1 ? '' : 's'}…`);
+  // the colors read from real photos (Realistic style), when the photo search ran
+  const pc = styles.some(x => x.id === 'realistic') && S.remix.photoColors ? S.remix.photoColors : null;
+  const regions = pc ? seg.regions.map(r => (pc[r.id] ? { ...r, photoColor: pc[r.id] } : r)) : seg.regions;
   const answer = await Remix.runRemix({ apiKey: key, model: cfg.model || DEFAULT_MODEL, styles, custom, count, maxColors, extras, material: material || 'any',
-    regions: seg.regions, filaments: Inv.forPrompt(pool), images, modelName: printName(), subject: seg.subject });
+    regions, filaments: Inv.forPrompt(pool), images, modelName: printName(), subject: seg.subject });
   const variations = Remix.finalizeVariations(answer, { regions: seg.regions, inventory: pool, maxColors, extras });
   S.remix.variations = variations;
   logLine(`remix: ${styles.map(x => `${x.id}×${x.count}`).join(', ')}, ${variations.length} variations`);
@@ -2760,6 +2802,9 @@ ipcMain.handle('remix-swap-run', async (_e, { styles, custom, material, images, 
   if (!pool.length) throw new Error('No filaments of that material are on hand.');
   const cfg = await readConfig();
   progress(`Designing ${count} colour scheme${count === 1 ? '' : 's'}…`);
+  // colors read from real photos (Realistic) come with each toolhead; only kept when Realistic is asked for
+  const realistic = styles.some(x => x.id === 'realistic');
+  toolheads = toolheads.map(t => { const { photoColor, ...rest } = t; return realistic && /^#[0-9A-F]{6}$/i.test(photoColor || '') ? { ...rest, photoColor } : rest; });
   const answer = await Remix.runSwap({ apiKey: key, model: cfg.model || DEFAULT_MODEL, styles, custom, material: material || 'any',
     toolheads, mixes, filaments: Inv.forPrompt(pool), images, modelName: printName() });
   const variations = Remix.finalizeSwaps(answer, { toolheads, inventory: pool });

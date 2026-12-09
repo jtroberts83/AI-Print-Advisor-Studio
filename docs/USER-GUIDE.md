@@ -91,6 +91,10 @@ On the left, **Toolheads and materials** lists T1 to T4: each toolhead prints on
 
 ![The rocket at true size on a table in front of a Christmas tree](images/20-see-it-in-place.jpg)
 
+**More colors than toolheads:** a model can use more colors than the printer has toolheads (say 5 colors on a U1 with 4). The app keeps every color on its own filament, exactly as in the file, and says which ones have no toolhead of their own. When you send the print, pick the toolhead each filament goes on and load that spool, or print those parts on a plate of their own.
+
+**Find these colors in my library…** (under the toolheads) lists, for each color in the model, the **4 filaments you own that look most like it**, closest first ("same color", "very close", "close"…) with the brand. Click one to use it for that color, then **Apply to model**. It's free and opens Color remix › Swap colors.
+
 If the model needs colors you don't own, a **"What to buy"** box appears with the closest colors you do have, and shop links.
 
 ---
@@ -209,7 +213,7 @@ Turn a model into new color schemes using **only the filament you own**. There a
 **Swap colors (the quick way, opens first).** The model keeps its painting exactly as it is; each of its colors just gets a different filament from your library. Works on any multi-color model, no parts to find.
 
 1. Click **Color remix…**. Each of the model's colors is listed with how much of the model it covers.
-2. Pick a new filament for any color, or click **Closest match** (the filament you own that looks most like each color) or **Shuffle** (a random scheme where light colors stay light and dark ones dark, so eyes and details still stand out). The 3D view shows it as you go. Both are free.
+2. Under each color are the **4 filaments you own that look most like it**: click one to use it. Or pick any filament from the list, or click **Closest match** (the filament you own that looks most like each color) or **Shuffle** (a random scheme where light colors stay light and dark ones dark, so eyes and details still stand out). The 3D view shows it as you go. Both are free.
 3. Optional: pick styles and click **Suggest schemes** to have the AI design a few (a few cents), then click one to try it.
 4. Click **Apply to model**: the toolheads are set to those filaments. Color mixes change with them.
 
@@ -220,6 +224,8 @@ Turn a model into new color schemes using **only the filament you own**. There a
 3. Click **Confirm parts →**.
 4. Pick **styles** (Realistic, Fun, Galaxy, Pastel…) and how many of each, then **Generate**.
 5. Click a scheme to see it bigger, then **Apply to model**. The colors are painted in and the toolheads are set to your spools.
+
+**Realistic, from a real photo.** When **Realistic** is one of the styles (in either way), **Match a real photo** is ticked: Claude first searches the web for photos of the real thing the model shows (a brown bear, a sea turtle, a fire truck…), the app loads them, and Claude reads the color each part has in them. The Realistic schemes then use the filaments of yours closest to those colors. The photos are shown with a link to the page each came from, with the colors read from them; **Search again** looks for others. It adds a few cents (the estimate is on the button's line) and runs once until the parts change. Untick it to use each part's natural color instead. If no photo can be loaded, Realistic works as before.
 
 ![Color schemes](images/07-remix-schemes.jpg)
 

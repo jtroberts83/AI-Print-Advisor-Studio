@@ -172,6 +172,8 @@ contextBridge.exposeInMainWorld('advisor', {
   partsConfirm: (a) => ipcRenderer.invoke('parts-confirm', a),
   shoppingCheck: (a) => ipcRenderer.invoke('shopping-check', a),
   shoppingFind: (a) => ipcRenderer.invoke('shopping-find', a),
+  remixPhotos: (a) => ipcRenderer.invoke('remix-photos', a),
+  remixPhotosClear: () => ipcRenderer.invoke('remix-photos-clear'),
   remixRun: (a) => ipcRenderer.invoke('remix-run', a),
   remixApply: (a) => ipcRenderer.invoke('remix-apply', a),
   remixUndo: () => ipcRenderer.invoke('remix-undo'),

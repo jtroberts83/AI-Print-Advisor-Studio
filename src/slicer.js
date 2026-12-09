@@ -172,6 +172,28 @@ function applyNozzleFlow(ps, heads) {
   return hf.length ? `Set up ${hf.map(h => `T${h.index + 1}`).join(', ')} for High Flow nozzle${hf.length === 1 ? '' : 's'} (read from the printer).` : '';
 }
 
+// The purge table between filaments must be exactly filaments × filaments (and the purge vector two per filament):
+// Snapmaker Orca's converter can leave a smaller table behind, and Snapmaker Orca crashes slicing a project with
+// more filaments than the table covers (e.g. 5 filaments and a 2 × 2 table). Existing values are kept.
+function fitFlushTable(ps) {
+  const n = Array.isArray(ps.filament_settings_id) ? ps.filament_settings_id.length : 0;
+  if (!n) return false;
+  let changed = false;
+  if (Array.isArray(ps.flush_volumes_matrix) && ps.flush_volumes_matrix.length !== n * n) {
+    const m = Math.round(Math.sqrt(ps.flush_volumes_matrix.length)), old = ps.flush_volumes_matrix;
+    const ok = m * m === old.length;
+    ps.flush_volumes_matrix = [];
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) ps.flush_volumes_matrix.push(i === j ? '0' : (ok && i < m && j < m ? old[i * m + j] : '280'));
+    changed = true;
+  }
+  if (Array.isArray(ps.flush_volumes_vector) && ps.flush_volumes_vector.length && ps.flush_volumes_vector.length !== n * 2) {
+    const v = ps.flush_volumes_vector;
+    ps.flush_volumes_vector = Array.from({ length: n * 2 }, (_, i) => v[Math.min(i, v.length - 1)]);
+    changed = true;
+  }
+  return changed;
+}
+
 function variantIndex(ps) {
   if (!ps || !Array.isArray(ps.print_extruder_variant) || ps.print_extruder_variant.length < 2) return null;
   const type = Array.isArray(ps.extruder_type) ? ps.extruder_type[0] : ps.extruder_type;
@@ -324,7 +346,7 @@ class Slicer {
         cliBuffer = c.buffer; cliProject = await load3mf(cliBuffer);
         if (vIdx == null) { originalBuffer = cliBuffer; project = cliProject; }
         const moved = Object.entries(c.map).filter(([o, n]) => +o !== n);
-        if (moved.length) notes.push(`The model used filament numbers ${Object.keys(c.map).join(', ')}, but the ${M.short || 'printer'} has toolheads 1–${M.extruders || 4}, so they’re now ${Object.entries(c.map).map(([o, n]) => `${o} → T${n}`).join(', ')}${c.merged ? ` (${c.merged} more than the ${M.extruders} toolheads, so those share T1)` : ''}.`);
+        if (moved.length) notes.push(`The model used filament numbers ${Object.keys(c.map).join(', ')}, but the ${M.short || 'printer'} has toolheads 1–${M.extruders || 4}, so they’re now ${Object.entries(c.map).map(([o, n]) => `${o} → T${n}`).join(', ')}${c.merged ? ` (${c.merged} more than the ${M.extruders} toolheads: pick which toolhead ${c.merged === 1 ? 'it goes' : 'they go'} on when you send the print, or print ${c.merged === 1 ? 'it' : 'them'} on another plate)` : ''}.`);
         // only the filaments still in use, at their new numbers
         slots = slots.filter(x => c.map[x.slot]).map(x => ({ ...x, slot: c.map[x.slot] })).filter((x, i, a) => a.findIndex(y => y.slot === x.slot) === i);
       }
@@ -479,6 +501,7 @@ class Slicer {
     // High Flow nozzles (read from the printer): the toolheads that have them are set up for them
     const flowNote = applyNozzleFlow(base, M.heads);
     if (flowNote) notes.push(flowNote);
+    fitFlushTable(base);
     zip.file('Metadata/project_settings.config', JSON.stringify(base, null, 4));
     const finalBuffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     return { buffer: finalBuffer, settings: base, mode, notes, carried, slotMap, project: await load3mf(finalBuffer) };
@@ -500,10 +523,11 @@ class Slicer {
     const zip = await JSZip.loadAsync(baseBuffer);
     for (const n of Object.keys(zip.files)) if (/^Metadata\/(plate_\d+\.gcode(\.md5)?|slice_info\.config)$/.test(n)) zip.remove(n);
     const psFile = zip.file('Metadata/project_settings.config');
-    if (psFile && changes.length) {
+    if (psFile) {
       const ps = JSON.parse(await psFile.async('string'));
       applyChanges(ps, changes);
-      zip.file('Metadata/project_settings.config', JSON.stringify(ps, null, 4));
+      // (a working copy from an older version of the app may still have a purge table that's too small)
+      if (changes.length || fitFlushTable(ps)) zip.file('Metadata/project_settings.config', JSON.stringify(ps, null, 4));
     }
     // A new layer height only takes effect where the model doesn't set its own: release those (per-object layer
     // heights, variable layer height profiles) for every object (project-wide change) or the objects concerned
@@ -730,6 +754,7 @@ class Slicer {
     }
     // value repairs, then the plate types, written into the rebuilt file
     const zip = await JSZip.loadAsync(buf);
+    fitFlushTable(t);
     zip.file('Metadata/project_settings.config', JSON.stringify(t, null, 4));
     const fixes = await sanitizeZip(zip);
     await Slicer.plateBedTypes(zip);
@@ -755,7 +780,8 @@ class Slicer {
     return fs.readFile(out);
   }
 
-  // Renumber the filaments in use to 1..n so they fit the toolheads. Numbers beyond the toolhead count share T1.
+  // Renumber the filaments in use to 1..n so they fit the toolheads (e.g. 1, 3, 5 → 1, 2, 3). With more filaments
+  // than toolheads, every filament keeps a number of its own (its color is never merged into another).
   // Returns null when nothing needs to change.
   // project (optional, from load3mf) adds the filaments used by painted colour on each object.
   static async compactFilaments(buffer, maxSlots, project = null) {
@@ -767,6 +793,9 @@ class Slicer {
     for (const it of (project && project.items) || []) if (it.paintStates && it.paintStates.length) paintBy[it.objectId] = it.paintStates;
     const usedNums = [...new Set([...[...xml.matchAll(/<metadata key="extruder" value="(\d+)"\s*\/>/g)].map(m => +m[1]), ...Object.values(paintBy).flat()].filter(n => n > 0))].sort((a, b) => a - b);
     if (!usedNums.length || Math.max(...usedNums) <= maxSlots) return null;
+    // already numbered 1..n with no gaps (more filaments than toolheads): nothing to renumber. Each filament keeps
+    // its own number and color; the toolhead it goes on is chosen when the print is sent.
+    if (usedNums.every((n, i) => n === i + 1)) return null;
     // Filaments that share a plate get consecutive numbers: Snapmaker Orca crashes slicing a plate that uses
     // toolheads 1 and 3 but not 2. Plates with the most filaments are placed first, then everything else.
     const byObject = {};
@@ -778,7 +807,8 @@ class Slicer {
     for (const n of usedNums) if (!order.includes(n)) order.push(n);
     const map = {};
     let merged = 0;
-    order.forEach((n, i) => { if (i < maxSlots) map[n] = i + 1; else { map[n] = 1; merged++; } });
+    // (filaments beyond the toolhead count keep their own number after the others, never another filament's)
+    order.forEach((n, i) => { map[n] = i + 1; if (i >= maxSlots) merged++; });
     zip.file('Metadata/model_settings.config', xml.replace(/<metadata key="extruder" value="(\d+)"\s*\/>/g, (m, v) => (map[+v] ? `<metadata key="extruder" value="${map[+v]}"/>` : m)));
     // painted areas use filament numbers too: renumber them the same way (each distinct code once)
     if (Object.keys(paintBy).length) {
@@ -1077,4 +1107,4 @@ function worldTris(item) {
   return out;
 }
 
-module.exports = { applyNozzleFlow, restoreProcessSettings, designerSettings, restoreObjectSettings, Slicer, PORTABLE, worldTris };
+module.exports = { applyNozzleFlow, fitFlushTable, restoreProcessSettings, designerSettings, restoreObjectSettings, Slicer, PORTABLE, worldTris };

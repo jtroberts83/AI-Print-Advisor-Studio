@@ -16,6 +16,20 @@ const STYLES = {
   holiday: 'Holiday: festive colours that suit the subject.',
 };
 
+// colour difference as people see it (CIE Lab ΔE)
+function lab(h) {
+  const v = parseInt(String(h).replace('#', '').slice(0, 6), 16) || 0;
+  const [r, g, b] = [v >> 16 & 255, v >> 8 & 255, v & 255].map(c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const x = f((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047), y = f(r * 0.2126 + g * 0.7152 + b * 0.0722), z = f((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+const deltaE = (a, b) => { const p = lab(a), q = lab(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+// the filaments nearest a colour (a multicolour filament counts by its closest colour)
+function closestFilaments(hex, filaments, n = 4) {
+  return filaments.map(f => ({ id: f.id, deltaE: Math.round(Math.min(...[].concat(f.hex || []).filter(Boolean).map(h => deltaE(h, hex)), 999) * 10) / 10 }))
+    .sort((a, b) => a.deltaE - b.deltaE).slice(0, n);
+}
 const hexRgb = (h) => { const v = parseInt(String(h).replace('#', '').slice(0, 6), 16) || 0; return [v >> 16 & 255, v >> 8 & 255, v & 255]; };
 const dist = (a, b) => { const x = hexRgb(a), y = hexRgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
 // materials Snapmaker Orca will print together: PLA family / PETG+PCTG / ABS+ASA
@@ -26,6 +40,7 @@ function systemPrompt() {
 
 Rules:
 - Colour by what each part IS. In the Realistic style every part gets the filament closest to its natural colour ("realColor"): a sea turtle's skin is green, its shell brown, its eyeballs white with black pupils. Never give a part a colour that belongs to another part.
+- When a part has "photoColor" (its colour read from real photos of the subject, which you also see), the Realistic style matches that colour as closely as the filaments allow: "closestFilaments" lists the nearest ones, closest first, with "deltaE" (under 5 looks the same, 10 is clearly different). Pick among them unless the colour limit forces a part to share.
 - Eyes must read as eyes in every style: "eye" parts light (white or near white unless the style truly calls for another light colour) and "pupil" parts black or very dark.
 - Parts that are one material in real life stay one colour; don't split one part between colours.
 - Use only filament ids from the list. Prefer filaments with spools on hand and enough remaining.
@@ -61,7 +76,8 @@ function buildContent({ styles, style, custom, count, maxColors, extras, materia
     schemesWanted: wanted.map(x => ({ style: x.id, howMany: x.count, meaning: STYLES[x.id] || x.id })),
     variationsWanted: wanted.reduce((t, x) => t + x.count, 0),
     maxColors, extraColorsWithPauses: !!extras, material,
-    parts: regions.map(r => ({ id: r.id, name: r.name || r.partName, kind: r.kind, realColor: r.realColor || undefined, areaCm2: r.areaCm2, zFromTo: [r.zMin, r.zMax], facing: r.facing })),
+    parts: regions.map(r => ({ id: r.id, name: r.name || r.partName, kind: r.kind, realColor: r.realColor || undefined, areaCm2: r.areaCm2, zFromTo: [r.zMin, r.zMax], facing: r.facing,
+      photoColor: r.photoColor || undefined, closestFilaments: r.photoColor ? closestFilaments(r.photoColor, filaments) : undefined })),
     filaments,
   }) });
   return content;
@@ -250,6 +266,7 @@ Rules:
 - Work out from the pictures and current colours what each toolhead paints (e.g. the white toolhead is the eyes, the dark one the pupils and outlines, the large green one the body), and choose colours that suit those areas in the style.
 - Keep the model readable: areas that contrast now (light on dark, details on a body) must still contrast. Small details such as eyes, pupils, outlines and text keep strong contrast with what surrounds them. Toolheads that are blended in a colour mix ("mixes") are seen together, so pick colours that blend well.
 - Give every toolhead a different filament unless the user asks otherwise.
+- When a toolhead has "photoColor" (the colour its areas have in real photos of the subject, which you also see), the Realistic style matches that colour as closely as the filaments allow: "closestFilaments" lists the nearest ones, closest first, with "deltaE" (under 5 looks the same, 10 is clearly different).
 - Use only filament ids from the list. Prefer filaments with spools on hand and enough remaining.
 - Use one material family per scheme (all PLA-type, or all PETG/PCTG, or all ABS/ASA); prefer the family given in "material".
 - Make exactly the number of schemes asked for in each style ("schemesWanted"), set each scheme's "style" to that style's id, and make them clearly different from each other and from the current colours.
@@ -279,7 +296,8 @@ function buildSwapContent({ styles, custom, material, toolheads, mixes, filament
   content.push({ type: 'text', text: JSON.stringify({
     model: modelName, userRequest: custom || undefined,
     schemesWanted: wanted.map(x => ({ style: x.id, howMany: x.count, meaning: STYLES[x.id] || x.id })),
-    material, toolheads, mixes: mixes && mixes.length ? mixes : undefined, filaments,
+    material, toolheads: (toolheads || []).map(t => (t.photoColor ? { ...t, closestFilaments: closestFilaments(t.photoColor, filaments) } : t)),
+    mixes: mixes && mixes.length ? mixes : undefined, filaments,
   }) });
   return content;
 }
@@ -327,4 +345,4 @@ async function runSwap({ apiKey, model, ...args }) {
   return callStructured({ apiKey, model, system: swapSystemPrompt(), content: buildSwapContent(args), schema: swapSchema() });
 }
 
-module.exports = { STYLES, runRemix, finalizeVariations, paintModel, estimateCost, family, runSwap, finalizeSwaps, estimateSwapCost };
+module.exports = { closestFilaments, deltaE, STYLES, runRemix, finalizeVariations, paintModel, estimateCost, family, runSwap, finalizeSwaps, estimateSwapCost };

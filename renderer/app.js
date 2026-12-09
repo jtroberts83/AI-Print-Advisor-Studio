@@ -292,7 +292,7 @@ function partHexNatural(p) { const w = String(p.realColor || '').toLowerCase(); 
 const RX_MAX = 12;
 const rxTotal = () => Object.values(RX.counts).reduce((t, n) => t + n, 0);
 const money = (usd) => (usd < 0.01 ? 'under 1¢' : usd < 1 ? `${Math.round(usd * 100)}¢` : `$${usd.toFixed(2)}`);
-function resetRemix() { RX.prep = null; RX.variations = []; RX.regions = null; RX.labels = null; Object.assign(PT, { subject: '', parts: [], labels: null, sel: 0, history: [] }); $('rxResults').innerHTML = ''; }
+function resetRemix() { RX.photo = null; RX.photoFor = null; if (typeof rxRenderPhotos === 'function') rxRenderPhotos(); RX.prep = null; RX.variations = []; RX.regions = null; RX.labels = null; Object.assign(PT, { subject: '', parts: [], labels: null, sel: 0, history: [] }); $('rxResults').innerHTML = ''; }
 
 // style chips: click to pick or drop a style; a picked style shows − count + for how many schemes of it
 // (two sets: Color remix by parts, and Swap colors)
@@ -321,10 +321,12 @@ function styleChips(el, counts, after) {
 styleChips($('rxStyles'), RX.counts, () => rxCost());
 function rxCost() {
   const total = rxTotal();
+  $('rxPhotoRow').classList.toggle('hidden', !(RX.counts.realistic > 0));
   if (!RX.prep || !RX.estimates) { $('rxGo').disabled = true; return; } // parts not confirmed yet (also: called at startup)
   const est = total && RX.estimates[Math.min(total, RX_MAX)];
   const name = (MODELS[RX.prep.model] || {}).name || 'the selected model';
-  $('rxCost').textContent = !total ? 'Pick at least one style.' : est ? `${total} scheme${total === 1 ? '' : 's'}. Estimated cost: about ${money(est.low)}–${money(est.high)} with ${name}` : '';
+  const photo = RX.counts.realistic > 0 && $('rxPhoto').checked && !(RX.photo && RX.photoFor === RX.labels) ? ', plus about $0.05–0.25 for the photo search' : '';
+  $('rxCost').textContent = !total ? 'Pick at least one style.' : est ? `${total} scheme${total === 1 ? '' : 's'}. Estimated cost: about ${money(est.low)}–${money(est.high)} with ${name}${photo}` : '';
   $('rxGo').disabled = !total || !RX.prep.hasKey;
 }
 
@@ -566,6 +568,8 @@ async function rxOpenParts() {
   rxStep(RX.labels ? 2 : 1);
 }
 $('remixBtn').onclick = openRemix;
+// straight to Swap colors, where each color lists the closest filaments in the library
+$('libMatchBtn').onclick = () => { RX.mode = 'swap'; openRemix(); };
 // Color mixer (renderer/mixer-ui.js): blends of the filaments you have, the closest blend to a color, top coats
 const Mixer = initMixer({ $, esc, api, state, toast, prepare: () => prepare(), renderMaterials: () => renderMaterials(), matchPreset: (t) => matchPreset(t) });
 // the printer a print is for: its nozzles, loaded filament, library picks and print usage (2.75)
@@ -588,6 +592,17 @@ $('rxGo').onclick = async () => {
     viewer.showRegionColors(null); pushColors();
     const real = viewer.thumbnails([700])[0];
     const images = [{ label: 'The model in its current colours', dataUrl: real.dataUrl }, ...shots];
+    // Realistic: real photos of the subject first, and each part's color in them (once per set of parts)
+    if (RX.counts.realistic > 0 && $('rxPhoto').checked) {
+      if (!RX.photo || RX.photoFor !== RX.labels) {
+        $('rxStatus').textContent = 'Searching the web for a real photo of it… (about a minute)';
+        try { RX.photo = await withBusy('remix', 'Finding a real photo…', () => api.remixPhotos({ images, hint: $('rxHint').value.trim() })); RX.photoFor = RX.labels; }
+        catch (e) { RX.photo = { photos: [], colors: [], note: cleanErr(e) }; RX.photoFor = RX.labels; }
+        rxRenderPhotos();
+      }
+      for (const [i, p] of (RX.photo.photos || []).entries()) images.push({ label: `Real photo ${i + 1} of the subject (${p.title || p.host}): match the parts' colors to it`, dataUrl: p.dataUrl });
+      $('rxStatus').textContent = `Designing ${count} color scheme${count === 1 ? '' : 's'}… (usually under a minute)`;
+    } else await api.remixPhotosClear().catch(() => {});
     const r = await withBusy('remix', 'Designing color schemes…', () => api.remixRun({ styles, custom: $('rxCustom').value.trim(), extras: $('rxExtras').checked, material: $('rxMaterial').value, images }));
     RX.variations = r.variations;
     viewer.setRegions(state.analysis.preview, RX.labels);
@@ -599,6 +614,22 @@ $('rxGo').onclick = async () => {
   } catch (e) { $('rxStatus').textContent = cleanErr(e); }
   finally { rxCost(); }
 };
+// the real photos used for Realistic, with where they're from, and the color each part has in them
+function photoStrip(box, P, nameOf, onAgain) {
+  if (!P) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  box.innerHTML = !P.photos || !P.photos.length ? `<p class="hint">No real photo used${P.note ? `: ${esc(P.note)}` : ''}. Realistic uses each color’s natural look instead. <button class="link" data-photo-again>Search again</button></p>`
+    : `<div class="rx-photo-row">${P.photos.map(p => `<a class="rx-photo" href="${esc(p.page)}" target="_blank" rel="noopener" title="${esc(p.title)} · open the page on ${esc(p.host)}"><img src="${p.dataUrl}" alt="${esc(p.title)}"><span>${esc(p.host)}</span></a>`).join('')}</div>
+      <p class="hint">${P.subject ? `<b>${esc(P.subject)}</b>. ` : ''}Colors in the photo${P.photos.length === 1 ? '' : 's'}: ${(P.colors || []).map(c => `<span class="rx-pc" title="${esc(c.seen)}"><span class="sw" style="background:${esc(c.hex)}"></span>${esc(nameOf(c.id))}</span>`).join(' ')}
+      ${P.usd ? ` · search cost ${money(P.usd)}` : ''} <button class="link" data-photo-again>Search again</button></p>`;
+  const again = box.querySelector('[data-photo-again]');
+  if (again) again.onclick = onAgain;
+}
+function rxRenderPhotos() {
+  photoStrip($('rxPhotos'), RX.photo, (id) => ((RX.regions || []).find(r => r.id === id) || {}).name || `Part ${id}`,
+    () => { RX.photo = null; RX.photoFor = null; api.remixPhotosClear().catch(() => {}); rxRenderPhotos(); rxCost(); $('rxStatus').textContent = 'A new search runs when you Generate.'; });
+}
+$('rxPhoto').onchange = () => { $('rxPhotos').classList.toggle('hidden', !$('rxPhoto').checked || !RX.photo); rxCost(); };
 const schemeHex = (v) => Object.fromEntries(Object.entries(v.assign).map(([rid, fid]) => [rid, (v.tools.find(t => t.fid === fid) || {}).hex || '#999']));
 function rxShowGrid() { $('rxBig').classList.add('hidden'); $('rxResults').classList.remove('hidden'); }
 async function rxShowBig(i) {
@@ -670,7 +701,7 @@ $('rxUndo').onclick = async () => {
 // picked by hand, the closest match, a shuffle, or schemes the AI suggests. Only the toolheads change, nothing is
 // repainted, so it works on any multi-color model without finding its parts first.
 const SW = { prep: null, picks: {}, schemes: [], previews: [], sel: -1, counts: { fun: 1, pastel: 1, galaxy: 1 }, viewer: null, viewerFor: null, areas: {} };
-function swReset() { Object.assign(SW, { picks: {}, schemes: [], previews: [], sel: -1, viewerFor: null, matSet: false }); $('rxSwResults').innerHTML = ''; $('rxSwStatus').textContent = ''; }
+function swReset() { Object.assign(SW, { picks: {}, schemes: [], previews: [], sel: -1, viewerFor: null, matSet: false, photo: null, photoFor: null }); if ($('rxSwPhotos')) { $('rxSwPhotos').classList.add('hidden'); $('rxSwPhotos').innerHTML = ''; } $('rxSwResults').innerHTML = ''; $('rxSwStatus').textContent = ''; }
 const swFamily = (t) => (/^(PETG|PCTG)/i.test(t) ? 'petg' : /^(ABS|ASA)/i.test(t) ? 'abs' : /^TPU/i.test(t) ? 'tpu' : 'pla');
 // colours compared as people see them (CIE Lab)
 function hexLab(h) {
@@ -728,16 +759,34 @@ function swRender() {
     const f = swFil(SW.picks[s.slot]), pct = Math.round((SW.areas[s.slot] || 0) * 100);
     return `<li data-slot="${s.slot}"><span class="sw" style="background:${esc(s.color)}" title="Now: ${esc((s.preset || s.type).replace(/ @U1.*$/, ''))}, ${esc(s.color)}"></span><b>T${s.slot}</b><span class="muted" title="How much of the model’s surface this color covers">${pct < 1 ? '<1' : pct}%</span><span aria-hidden="true">→</span><span class="sw" style="background:${esc(f ? f.hex : s.color)}"></span>
       <select aria-label="New filament for T${s.slot}"><option value="">Keep this color</option>${f && !pool.includes(f) ? `<option value="${esc(f.id)}">${esc(f.name)}</option>` : ''}${groups}</select>
+      ${swNearHtml(s, pool, f)}
       ${f ? `<div class="rx-sw-detail">${filDetail(f)}</div>` : ''}</li>`;
   }).join('');
   $('rxSwList').querySelectorAll('li[data-slot]').forEach(li => {
     const sel = li.querySelector('select'), slot = +li.dataset.slot;
     sel.value = SW.picks[slot] || '';
     sel.onchange = () => { if (sel.value) SW.picks[slot] = sel.value; else delete SW.picks[slot]; SW.sel = -1; swRender(); };
+    li.querySelectorAll('[data-near]').forEach(b => b.onclick = () => {
+      if (SW.picks[slot] === b.dataset.near) delete SW.picks[slot]; else SW.picks[slot] = b.dataset.near;
+      SW.sel = -1; swRender();
+    });
   });
   if (SW.viewer) { const L = filamentLooks(swSlotsWith()); SW.viewer.setFilamentColors(L.colors, L.sparkle, L.finish); }
   $('rxSwApply').disabled = $('rxSwApply2').disabled = !swSlots().some(s => SW.picks[s.slot]);
   swCost(); swRenderSchemes();
+}
+// The filaments in your library closest to a color of the model (up to 4, closest first), to pick with one click.
+// A multicolor filament counts by its closest color.
+const SW_NEAR = 4;
+function swNearest(hex, pool, n = SW_NEAR) {
+  return pool.map(f => ({ f, d: Math.min(...[].concat(f.hexes || f.hex).filter(Boolean).map(h => deltaE(h, hex))) }))
+    .sort((a, b) => a.d - b.d).slice(0, n);
+}
+const nearWord = (d) => (d < 5 ? 'same color' : d < 10 ? 'very close' : d < 20 ? 'close' : d < 35 ? 'similar' : 'nearest you have');
+function swNearHtml(s, pool, picked) {
+  if (!pool.length) return '';
+  const near = swNearest(s.color, pool);
+  return `<div class="rx-sw-near" role="group" aria-label="Closest filaments in your library for T${s.slot}">${near.map(({ f, d }) => `<button type="button" class="near${picked && picked.id === f.id ? ' on' : ''}" data-near="${esc(f.id)}" aria-pressed="${picked && picked.id === f.id}" title="${esc(`${f.name} ${f.finish || ''}`.trim())} · ${esc(f.type)} · ${f.remainingG != null ? `${Math.round(f.remainingG)} g on hand · ` : ''}ΔE ${d.toFixed(1)}: ${nearWord(d)}"><span class="sw" style="background:${esc(f.hex)}"></span><span class="nm">${esc(f.color || f.name)}</span><small>${esc(nearWord(d))}${f.brand ? ` · ${esc(f.brand)}` : ''}</small></button>`).join('')}</div>`;
 }
 $('rxSwMaterial').onchange = () => swRender();
 $('rxSwReset').onclick = () => { SW.picks = {}; SW.sel = -1; $('rxSwStatus').textContent = ''; swRender(); };
@@ -766,13 +815,19 @@ $('rxSwShuffle').onclick = () => {
   SW.sel = -1; $('rxSwStatus').textContent = 'Shuffled. Click Shuffle again for another, or change any color by hand.'; swRender();
 };
 styleChips($('rxSwStyles'), SW.counts, () => swCost());
+function swRenderPhotos() {
+  photoStrip($('rxSwPhotos'), $('rxSwPhoto').checked ? SW.photo : null, (id) => `T${id}`,
+    () => { SW.photo = null; SW.photoFor = null; swRenderPhotos(); swCost(); $('rxSwStatus').textContent = 'A new search runs when you click Suggest schemes.'; });
+}
+$('rxSwPhoto').onchange = () => { swRenderPhotos(); swCost(); };
 function swCost() {
   const p = SW.prep, total = Object.values(SW.counts).reduce((t, n) => t + n, 0);
+  $('rxSwPhotoRow').classList.toggle('hidden', !(SW.counts.realistic > 0));
   if (!p) { $('rxSwGo').disabled = true; $('rxSwCost').textContent = ''; return; }
   const est = total && p.estimates && p.estimates[Math.min(total, RX_MAX)];
   const name = (MODELS[p.model] || {}).name || 'the selected model';
   $('rxSwCost').textContent = !p.hasKey ? 'Needs a Claude API key (Settings). Closest match and Shuffle are free.' : !total ? 'Pick at least one style.'
-    : est ? `${total} scheme${total === 1 ? '' : 's'}. Estimated cost: about ${money(est.low)}–${money(est.high)} with ${name}` : '';
+    : est ? `${total} scheme${total === 1 ? '' : 's'}. Estimated cost: about ${money(est.low)}–${money(est.high)} with ${name}${SW.counts.realistic > 0 && $('rxSwPhoto').checked && !SW.photo ? ', plus about $0.05–0.25 for the photo search' : ''}` : '';
   $('rxSwGo').disabled = !total || !p.hasKey;
 }
 $('rxSwGo').onclick = async () => {
@@ -784,6 +839,20 @@ $('rxSwGo').onclick = async () => {
     const images = [{ label: 'The model in its current colours', dataUrl: SW.viewer.filamentPreview(now, 700, 'iso') },
       { label: 'The same model from behind', dataUrl: SW.viewer.filamentPreview(now, 600, 'back') }];
     const toolheads = swSlots().map(s => ({ toolhead: s.slot, currentColor: String(s.color).toUpperCase(), currentFilament: (s.preset || s.type).replace(/ @U1.*$/, ''), surfacePct: Math.round((SW.areas[s.slot] || 0) * 100) }));
+    // Realistic: real photos of the subject, and the color each of the model's colors has in them
+    const sig = JSON.stringify(toolheads.map(t => [t.toolhead, t.currentColor]));
+    if (SW.counts.realistic > 0 && $('rxSwPhoto').checked) {
+      if (!SW.photo || SW.photoFor !== sig) {
+        $('rxSwStatus').textContent = 'Searching the web for a real photo of it… (about a minute)';
+        try { SW.photo = await withBusy('remix', 'Finding a real photo…', () => api.remixPhotos({ mode: 'swap', images, toolheads, hint: $('rxSwCustom').value.trim() })); }
+        catch (e) { SW.photo = { photos: [], colors: [], note: cleanErr(e) }; }
+        SW.photoFor = sig; swRenderPhotos();
+      }
+      const pc = Object.fromEntries((SW.photo.colors || []).map(c => [c.id, c.hex]));
+      for (const t of toolheads) if (pc[t.toolhead]) t.photoColor = pc[t.toolhead];
+      for (const [i, p] of (SW.photo.photos || []).entries()) images.push({ label: `Real photo ${i + 1} of the subject (${p.title || p.host}): match the colors to it`, dataUrl: p.dataUrl });
+      $('rxSwStatus').textContent = `Designing ${count} color scheme${count === 1 ? '' : 's'}… (usually under a minute)`;
+    }
     const mixes = (state.mixes || []).map((m, i) => ({ name: `M${i + 1}`, blend: m.parts.map(p => ({ toolhead: p.slot, pct: Math.round(p.pct) })) }));
     const r = await withBusy('remix', 'Designing color schemes…', () => api.remixSwapRun({ styles, custom: $('rxSwCustom').value.trim(), material: $('rxSwMaterial').value, images, toolheads, mixes }));
     SW.schemes = r.variations; SW.sel = -1;
@@ -1364,7 +1433,7 @@ function renderMaterials() {
   // more solid filaments than toolheads: allowed, with a warning
   const extra = state.slots.length - toolheadCount();
   $('slotWarn').classList.toggle('hidden', !(extra > 0 && toolheadCount() > 1));
-  if (extra > 0) $('slotWarn').innerHTML = `<b>${state.slots.length} solid filaments, but the ${esc(state.info.printerShort || 'printer')} has ${toolheadCount()} toolheads.</b> Filament${extra === 1 ? '' : 's'} ${state.slots.slice(toolheadCount()).map(s => `T${s.slot}`).join(', ')} ${extra === 1 ? 'has' : 'have'} no toolhead of ${extra === 1 ? 'its' : 'their'} own, so check the filament-to-toolhead assignment in Snapmaker Orca before printing it on the ${esc(state.info.printerShort || 'printer')}. That’s fine for a file you’ll share or export for Bambu printers with an AMS, which can load 16 or more colors.`;
+  if (extra > 0) $('slotWarn').innerHTML = `<b>${state.slots.length} solid filaments, but the ${esc(state.info.printerShort || 'printer')} has ${toolheadCount()} toolheads.</b> Filament${extra === 1 ? '' : 's'} ${state.slots.slice(toolheadCount()).map(s => `T${s.slot}`).join(', ')} ${extra === 1 ? 'has' : 'have'} no toolhead of ${extra === 1 ? 'its' : 'their'} own, so every color is kept as it is in the file, but they can’t all be loaded at once. When you send the print, pick the toolhead each filament goes on (and swap in that spool), or print those parts on a plate of their own. That’s fine for a file you’ll share or export for Bambu printers with an AMS, which can load 16 or more colors.`;
   pushColors();
   renderShopping().catch(() => {});
 }

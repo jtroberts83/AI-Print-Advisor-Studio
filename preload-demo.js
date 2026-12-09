@@ -275,6 +275,8 @@ contextBridge.exposeInMainWorld('advisor', {
   partsConfirm: (a) => replay('parts-confirm', [a], { delay: 600 }),
   shoppingCheck: (a) => replay('shopping-check', [a]).catch(() => ({ set: false })),
   shoppingFind: failing('ai', 'Tour: searching shops needs the app after the tour.'),
+  remixPhotos: async () => { throw new Error('The photo search isn’t part of the tour.'); },
+  remixPhotosClear: async () => true,
   remixRun: (a) => withCost('Color remix: schemes', 0.10, replay('remix-run', [a], { delay: 6000, steps: ['Designing color schemes…'] })),
   remixApply: async (a) => {
     const r = find('remix-apply', [a], { strict: true });

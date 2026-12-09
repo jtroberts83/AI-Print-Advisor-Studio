@@ -84,6 +84,7 @@
         <p class="slot-warn hidden" id="slotWarn" role="status"></p>
         <button class="link small" id="addSlotBtn">Add a toolhead</button>
         <div class="remix-row"><button class="btn wide remix-btn" id="remixBtn">Color remix…</button><button class="btn wide remix-btn" id="mixerBtn" title="The colors you can make by blending your filaments (Snapmaker Orca mixes), the closest blend to a color you want, and top coats over a base">Color mixer…</button></div>
+        <button class="link lib-match" id="libMatchBtn" title="For each color in the model, the 4 filaments in your library that look most like it: click one to use it">Find these colors in my library…</button>
         <div class="shop hidden" id="shop" aria-live="polite"></div>
         <p class="hint" id="prepStatus"></p>
       </section>
@@ -768,6 +769,8 @@
         <div class="row-btns"><button class="btn primary" id="rxSwApply" disabled>Apply to model</button></div>
         <div class="rx-swap-ai">
           <div class="field"><span>Or let the AI suggest schemes <small>pick styles, and how many of each</small></span><div class="rx-styles" id="rxSwStyles" role="group"></div></div>
+          <label class="fit-check hidden" id="rxSwPhotoRow"><input type="checkbox" id="rxSwPhoto" checked><span><b>Match a real photo</b> <small>(Realistic)</small><br><small>Claude searches the web for photos of the real thing, reads the color of each of the model’s colors in them, and picks the filaments of yours closest to those. Adds a few cents.</small></span></label>
+          <div class="rx-photos hidden" id="rxSwPhotos"></div>
           <label class="field"><span>Anything you’d like? <small>optional</small></span><input type="text" id="rxSwCustom" placeholder="e.g. ocean colors; or: school colors, blue and gold"></label>
           <div class="row-btns"><button class="btn" id="rxSwGo">Suggest schemes</button> <span class="cost-line" id="rxSwCost"></span></div>
           <p class="hint" id="rxSwStatus"></p>
@@ -808,6 +811,8 @@
           <div class="field"><span>Parts</span><button class="link" id="rxBackParts">← Edit parts</button></div>
         </div>
         <label class="fit-check"><input type="checkbox" id="rxExtras"><span><b>Allow more colors than toolheads</b><br><small>Up to 2 extra colors, where a color is only used higher up: the print pauses at that height so you can swap a spool, then resume.</small></span></label>
+        <label class="fit-check" id="rxPhotoRow"><input type="checkbox" id="rxPhoto" checked><span><b>Match a real photo</b> <small>(Realistic)</small><br><small>Claude searches the web for photos of the real thing, reads each part’s color in them, and picks the filaments of yours closest to those colors. Adds a few cents.</small></span></label>
+        <div class="rx-photos hidden" id="rxPhotos"></div>
         <p class="hint" id="rxInfo"></p>
         <div class="row-btns"><button class="btn primary" id="rxGo">Generate</button> <span class="cost-line" id="rxCost"></span></div>
         <p class="hint" id="rxStatus"></p>

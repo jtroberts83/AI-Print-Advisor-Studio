@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.76.0
+- **Every color in the file is kept**: a model with more colors than the printer has toolheads (e.g. 5 colors on a
+  4-toolhead U1) keeps each color on its own filament. Before, the extra ones were folded into T1, so a red hat came out
+  brown. When you send the print you pick the toolhead each filament goes on (and swap in that spool), or print those
+  parts on a plate of their own. Snapmaker Orca also no longer crashes slicing such a project (its purge table is now
+  sized to all the filaments).
+- **The closest filaments in your library for each color**: "Find these colors in my library…" under Toolheads and
+  materials (or Color remix › Swap colors) lists, for every color in the model, the 4 filaments you own that look most
+  like it, closest first, with how close they are and the brand. Click one to use it; the 3D view shows it right away.
+- **Realistic remix matches a real photo**: with Realistic picked, "Match a real photo" has Claude search the web for
+  photos of the real thing (a brown bear, a sea turtle, a fire truck…), read the color of each part (or each of the
+  model's colors) in them, and pick the filaments of yours closest to those colors. The photos are shown with links to
+  where they're from. Adds a few cents; untick it to use the parts' natural colors as before.
+
 ## 2.75.0
 - **Your printer's nozzles**: pick the printer under Toolheads and materials. The app reads each toolhead's nozzle
   (size, Standard or High Flow) and the filament loaded on it, and sets the project up for those nozzles: Snapmaker's U1
