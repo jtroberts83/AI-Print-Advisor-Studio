@@ -105,3 +105,15 @@ test('the usage log only asks about prints that end after the printer was first 
   assert.strictEqual(U.get('U1 #4#000010').state, 'skipped');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('turning tracking on again starts from then: prints from while it was off aren\u2019t asked about', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'));
+  const U = new UsageLog(dir);
+  U.ingest('U1 #4', [JOB]);                                            // seen while tracking was on
+  const whileOff = { ...JOB, job_id: '000020', end_time: JOB.end_time + 500 };
+  U.restart();                                                         // turned on again
+  assert.deepStrictEqual(U.ingest('U1 #4', [whileOff, JOB]), []);
+  const next = { ...JOB, job_id: '000021', end_time: JOB.end_time + 900 };
+  assert.deepStrictEqual(U.ingest('U1 #4', [next, whileOff, JOB]).map(r => r.jobId), ['000021']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

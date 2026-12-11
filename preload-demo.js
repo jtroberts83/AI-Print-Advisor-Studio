@@ -218,7 +218,7 @@ contextBridge.exposeInMainWorld('advisor', {
   printersStatus: async () => printersStatus(),
   // printer nozzles and print usage (2.75): the tour has no printer to read
   printerSelect: async () => ({ offline: null, loaded: [], info: {} }), printerChoices: async () => ({ printers: [], setup: null }),
-  usageList: async () => ({ pending: [], recent: [], prompt: false }), usageResolve: async () => null, usageSetting: async (on) => !!on, usageCheck: async () => ({ pending: 0 }),
+  usageList: async () => ({ pending: [], recent: [], prompt: false, track: false }), usageTrack: async () => false, onUsageTrack: () => {}, usageResolve: async () => null, usageSetting: async (on) => !!on, usageCheck: async () => ({ pending: 0 }),
   onUsagePending: () => () => {},
   sendPrepare: (a) => replay('send-prepare', [a], { delay: 400 }),
   sendPrint: failing('send', 'Tour: nothing was sent. Use the app after the tour to print.'),

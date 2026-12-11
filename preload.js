@@ -62,6 +62,8 @@ contextBridge.exposeInMainWorld('advisor', {
   usageResolve: (key, applied) => ipcRenderer.invoke('usage-resolve', { key, applied }),
   usageSetting: (on) => ipcRenderer.invoke('usage-setting', on),
   usageCheck: () => ipcRenderer.invoke('usage-check'),
+  usageTrack: (on) => ipcRenderer.invoke('usage-track', on),
+  onUsageTrack: (cb) => ipcRenderer.on('usage-track', (_e, d) => cb(d)),
   onUsagePending: (cb) => ipcRenderer.on('usage-pending', (_e, d) => cb(d)),
   sendPrepare: (args) => ipcRenderer.invoke('send-prepare', args),
   sendPrint: (args) => ipcRenderer.invoke('send-print', args),

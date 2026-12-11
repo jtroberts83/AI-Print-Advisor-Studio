@@ -700,6 +700,10 @@ function renderSettings(fil) {
       : `<div class="setrow"><span class="grow">${hasKey ? '<b style="color:var(--petg)">✓ API key set</b>' : '<span class="muted">No API key set yet</span>'}</span>
         <button class="btn small" data-app-settings>Open Settings</button></div>`}
     </div>
+    ${!PHONE && api.usageTrack ? `<div class="panel"><h3>Filament used by prints <small>· automatic tracking</small></h3>
+      <p class="muted" style="margin:0 0 8px;font-size:13px">When it's on, the app checks your printers' job history every minute (read-only). When a print ends, it asks which spools the print used, with the grams per filament, and takes them off those spools once you confirm. Prints that ended while it was off aren't counted.</p>
+      <div class="setrow"><label class="grow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-usage-track ${usageTrack ? 'checked' : ''}> Track the filament my prints use</label></div>
+    </div>` : ''}
     <div class="panel nfcpanel"><h3>Spool tag reader <small>· NFC / RFID</small></h3>${nfcPanel()}</div>
     <div class="panel"><h3>Storage locations</h3>
       <p class="muted" style="margin:0 0 8px;font-size:13px">Tick <b>Printer</b> for toolheads or AMS slots. Moving a spool into one marks it <i>Loaded</i>.</p>
@@ -747,6 +751,9 @@ let openFid = null, openPanel = null; // openPanel: {sid, kind:'weigh'|'use'|'hi
 let scannedSid = null;   // the spool row to highlight after a scan
 let tagScan = null;      // the open "New spool tag" window: { scan, draft, match }
 let nfc = { state:'off', readers:[], enabled:false, reader:'', openAnywhere:true };
+// Filament used by prints (2.77): off until turned on here
+let usageTrack = false;
+if (!PHONE && api.usageTrack) api.usageTrack().then(v => { usageTrack = !!v; if (ui.view === 'settings') render(); }).catch(() => {});
 // the Filament screen is showing (it stays loaded, hidden, while you work on a model)
 const screenOpen = () => { try { return window.parent.document.body.classList.contains('filament-open'); } catch { return true; } };
 const NFC_TEXT = {
@@ -1628,6 +1635,7 @@ document.addEventListener('mousemove', e => {
 $('#view-settings').addEventListener('change', e => {
   const t = e.target, d = t.dataset;
   if (t.matches('[data-nfc-on]')) return nfcSet({ enabled: t.checked });
+  if (t.matches('[data-usage-track]')) { const on = t.checked; return api.usageTrack(on).then(v => { usageTrack = !!v; toast(v ? 'Filament tracking is on: after each print, the app asks which spools it used.' : 'Filament tracking is off.'); }).catch(e => { t.checked = usageTrack; toast(String(e.message || e)); }); }
   if (d.locname) { const l = state.locations.find(x => x.id === d.locname); l.name = t.value.trim() || l.name; }
   else if (d.locprinter) state.locations.find(x => x.id === d.locprinter).printer = t.checked;
   else if (d.emptyw !== undefined) { if (t.value === '') delete state.settings.empty[d.emptyw]; else state.settings.empty[d.emptyw] = +t.value; }

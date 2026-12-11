@@ -1249,15 +1249,13 @@ ipcMain.handle('printer-select', async (_e, name) => { await S.ready;
 // turned that off), and only then are grams taken off them. Read-only towards the printers.
 const Usage = new UsageLog(app.getPath('userData'));
 let usageTimer = null, usageBusy = false;
-// on by default when the library has filament of the user's own (not only the samples)
+// Off until the user turns it on in Filament library › Settings (2.77, from user feedback). Once on, the app asks
+// which spools after every print unless they untick that in the Filament used by prints window.
+async function usageTrackOn() { return (await readConfig()).usageTrack === true; }
 async function usagePromptOn() {
   const cfg = await readConfig();
-  if (typeof cfg.usagePrompt === 'boolean') return cfg.usagePrompt;
-  try {
-    const { state } = Fil.load();
-    const own = Object.values((state && state.spools) || {}).some(sp => sp && ['new', 'opened', 'drying', 'active'].includes(sp.status));
-    return own && !Fil.sampleStatus(SAMPLE_DIR).loaded;
-  } catch { return false; }
+  if (cfg.usageTrack !== true) return false;
+  return cfg.usagePrompt !== false;
 }
 async function usagePoll() {
   if (usageBusy) return;
@@ -1281,16 +1279,29 @@ async function usagePoll() {
   } catch (e) { logLine('print usage:', e.message); }
   finally { usageBusy = false; }
 }
-function startUsageWatch() {
-  clearInterval(usageTimer);
+function stopUsageWatch() { clearInterval(usageTimer); usageTimer = null; }
+async function startUsageWatch() {
+  stopUsageWatch();
+  if (DEMO || FAKE_PRINTER || !(await usageTrackOn())) return;
   usagePoll();
   usageTimer = setInterval(usagePoll, 60000);
   usageTimer.unref && usageTimer.unref();
 }
-ipcMain.handle('usage-list', async () => ({ pending: Usage.pending(), recent: Usage.recent(80), prompt: await usagePromptOn() }));
+ipcMain.handle('usage-list', async () => ({ pending: Usage.pending(), recent: Usage.recent(80), prompt: await usagePromptOn(), track: await usageTrackOn() }));
+ipcMain.handle('usage-track', async (_e, on) => {
+  const cfg = await readConfig();
+  if (on === undefined) return cfg.usageTrack === true;
+  const was = cfg.usageTrack === true;
+  cfg.usageTrack = !!on; await writeConfig(cfg);
+  if (on && !was) { Usage.restart(); await Usage.save(); }   // only prints that end from now on
+  if (on) startUsageWatch(); else stopUsageWatch();
+  toWindow('usage-track', { on: !!on });
+  logLine(`print usage tracking ${on ? 'on' : 'off'}`);
+  return !!on;
+});
 ipcMain.handle('usage-resolve', async (_e, { key, applied }) => { const r = Usage.resolve(String(key), Array.isArray(applied) ? applied : null); await Usage.save(); return r; });
 ipcMain.handle('usage-setting', async (_e, on) => { const cfg = await readConfig(); cfg.usagePrompt = !!on; await writeConfig(cfg); return !!on; });
-ipcMain.handle('usage-check', async () => { await usagePoll(); return { pending: Usage.pending().length }; });
+ipcMain.handle('usage-check', async () => { if (await usageTrackOn()) await usagePoll(); return { pending: Usage.pending().length }; });
 
 ipcMain.handle('printer-choices', async () => { await S.ready;
   return { printers: (await getPrinters()).filter(p => p.url).map(p => p.name), setup: printerSetupView() };
@@ -4026,7 +4037,7 @@ else {
         const info = slicerInfo();
         startup(info.available ? `Ready. Snapmaker Orca found with ${info.filaments.length} U1 filament presets.` : 'Ready. Snapmaker Orca wasn’t found, so slicing is off until you set it in Settings.', 100, true, !info.available);
         setTimeout(() => pruneOldFiles().catch(() => {}), 15000); // housekeeping, after startup
-        if (!DEMO && !FAKE_PRINTER) setTimeout(() => startUsageWatch(), 20000);   // filament used by prints (2.75)
+        if (!DEMO && !FAKE_PRINTER) setTimeout(() => startUsageWatch(), 20000);   // filament used by prints (2.75; only when turned on)
         if (Date.now() - t0 > 5000) logLine(`startup took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         StartProf.finish({ slowMs: 8000, log: logLine, dir: path.join(app.getPath('userData'), 'logs'), appDir: __dirname });
       } catch (e) {

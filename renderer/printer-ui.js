@@ -10,7 +10,7 @@
 
 export function initPrinterUI(d) {
   const { $, esc, api, state, toast, prepare, renderMaterials, matchPreset, deltaE, drawLayers, refreshRecipe, loadFilamentFrame, startEdit, isEditing, saveSession } = d;
-  const P = { printers: [], loaded: [], busy: false, read: null, offline: null };
+  const P = { printers: [], loaded: [], busy: false, read: null, offline: null, track: false };
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const setup = () => state.info.printerSetup || null;
   const firstHex = (h) => String(Array.isArray(h) ? h[0] : h || '#888888').slice(0, 7).toUpperCase();
@@ -47,11 +47,11 @@ export function initPrinterUI(d) {
       ${S.printer ? `<p class="pp-about">Nozzles: <b>${esc(S.about || '')}</b>${S.profile ? ` <span class="muted">· set up with “${esc(S.profile)}”</span>` : ''}${P.offline ? ` <span class="warn">(${esc(P.offline)}: as read last time)</span>` : ''}</p>
         ${S.mixed ? `<p class="pp-warn">The toolheads have different nozzle sizes. Snapmaker Orca sets a U1 print up for one size, so it’s set up for ${S.nozzle} mm; print with toolheads that have ${S.nozzle} mm nozzles.</p>` : ''}
         ${loadedAny ? `<button type="button" class="link small" id="ppUseLoaded" title="Set T1–T4 to the filament loaded on ${esc(S.printer)} (from your library where it knows the spool)">Use the filament loaded on ${esc(S.printer)}</button>` : ''}` : ''}
-      <button type="button" class="link small" id="ppUsage" title="Which spools your prints used: confirm or change, and the grams come off them">Filament used by prints…</button>`;
+      ${P.track ? '<button type="button" class="link small" id="ppUsage" title="Which spools your prints used: confirm or change, and the grams come off them">Filament used by prints…</button>' : ''}`;
     $('ppSel').onchange = (e) => selectPrinter(e.target.value);
     $('ppRefresh') && ($('ppRefresh').onclick = () => selectPrinter(S.printer));
     $('ppUseLoaded') && ($('ppUseLoaded').onclick = () => useLoaded());
-    $('ppUsage').onclick = () => openUsage();
+    $('ppUsage') && ($('ppUsage').onclick = () => openUsage());
   }
 
   async function selectPrinter(name, { quiet = false } = {}) {
@@ -275,6 +275,7 @@ export function initPrinterUI(d) {
         ${pend.length ? pend.map(card).join('') : '<p class="muted">No prints waiting.</p>'}
         ${done.length ? `<details ${pend.length ? '' : 'open'}><summary>Earlier prints (${done.length})</summary>${done.map(card).join('')}</details>` : ''}
         <footer><label class="check small"><input type="checkbox" id="usPrompt" ${data.prompt ? 'checked' : ''}> Ask me which spools after every print</label>
+          <span class="muted small">Turn tracking off in Filament library › Settings.</span>
           <button type="button" class="link small" id="usCheck">Check the printers now</button></footer></div>`;
     };
     const rec = (el) => data.recent.find(r => r.key === el.closest('[data-key]').dataset.key);
@@ -326,6 +327,8 @@ export function initPrinterUI(d) {
     draw();
     if (!usageDlg.open) usageDlg.showModal();
   }
+  // tracking turned on or off (Filament library › Settings)
+  if (api.onUsageTrack) api.onUsageTrack((m) => { P.track = !!(m && m.on); renderPrinter(); if (!P.track && usageDlg && usageDlg.open) usageDlg.close(); });
   // a print ended: ask (unless another window is open: then a note says so)
   if (api.onUsagePending) api.onUsagePending((m) => {
     if (document.querySelector('dialog[open]')) { toast(`${m.count} print${m.count === 1 ? '' : 's'} finished: click “Filament used by prints…” under Toolheads to count the filament.`, 8000); return; }
@@ -343,7 +346,8 @@ export function initPrinterUI(d) {
       if (c.setup && c.setup.printer && P.printers.includes(c.setup.printer)) selectPrinter(c.setup.printer, { quiet: true });
       // prints that ended while the app was closed
       const u = await api.usageList();
-      if (u.prompt && u.pending.length) setTimeout(() => { if (!document.querySelector('dialog[open]')) openUsage({ auto: true }); }, 4000);
+      if (P.track !== !!u.track) { P.track = !!u.track; renderPrinter(); }
+      if (u.track && u.prompt && u.pending.length) setTimeout(() => { if (!document.querySelector('dialog[open]')) openUsage({ auto: true }); }, 4000);
     } catch (e) { console.warn('printer setup', e); }
   }
   return { init, renderPrinter, decorate, pickFilament, openUsage, selectPrinter, refreshPrinters: async () => { const c = await api.printerChoices(); P.printers = c.printers || []; renderPrinter(); } };

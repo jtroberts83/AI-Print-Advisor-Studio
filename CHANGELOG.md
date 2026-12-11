@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.77.0
+- **Filament tracking by print is now off unless you turn it on**: the app no longer watches your printers' job history
+  or asks which spools a print used until you tick **Track the filament my prints use** in Filament library ›
+  Settings. Turning it on starts from then (prints that ended while it was off aren't asked about). While it's off,
+  "Filament used by prints…" isn't shown under Toolheads.
+
 ## 2.76.0
 - **Every color in the file is kept**: a model with more colors than the printer has toolheads (e.g. 5 colors on a
   4-toolhead U1) keeps each color on its own filament. Before, the extra ones were folded into T1, so a red hat came out

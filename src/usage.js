@@ -126,6 +126,8 @@ class UsageLog {
     if (ends.length) d.seen[printer] = Math.max(since, ...ends);
     return out;
   }
+  // Tracking turned on (again): start from now, so prints from while it was off aren't asked about.
+  restart() { const d = this.load(); d.seen = {}; d.live = {}; }
   pending() { return this.load().jobs.filter(r => r.state === 'pending'); }
   recent(n = 60) { return this.load().jobs.slice(-n).reverse(); }
   get(key) { return this.load().jobs.find(r => r.key === key) || null; }
