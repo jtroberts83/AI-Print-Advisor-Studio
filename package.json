@@ -1,7 +1,7 @@
 {
   "name": "ai-3d-print-advisor-studio",
   "productName": "AI 3D Print Advisor Studio",
-  "version": "2.77.0",
+  "version": "2.77.1",
   "description": "Free desktop helper for the Snapmaker U1: checks your .3mf, recommends Snapmaker Orca settings with AI, compares real slices, sends to your printers and troubleshoots failed prints.",
   "main": "main.js",
   "scripts": {
@@ -13,13 +13,13 @@
   "dependencies": {
     "jsqr": "1.4.0",
     "jszip": "3.10.2",
-    "koffi": "3.3.8",
+    "koffi": "3.4.1",
     "meshoptimizer": "1.3.0",
     "qrcode-generator": "2.0.4",
-    "ws": "8.23.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
-    "electron": "45.4.1"
+    "electron": "45.6.1"
   },
   "homepage": "https://github.com/jtroberts83/AI-Print-Advisor-Studio",
   "repository": {

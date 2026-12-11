@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.77.1
+- Updated the app's built-in parts: Electron 45.6.1 (Chromium 156.0.8078.129 with the latest security fixes, Node.js
+  24.23.0), ws 8.23.1 (printer connection fixes) and koffi 3.4.1 (used by the NFC spool tag reader). No changes to
+  how the app works.
+
 ## 2.77.0
 - **Filament tracking by print is now off unless you turn it on**: the app no longer watches your printers' job history
   or asks which spools a print used until you tick **Track the filament my prints use** in Filament library ›
