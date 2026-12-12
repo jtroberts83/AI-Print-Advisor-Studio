@@ -441,6 +441,8 @@ Most MakerWorld models are saved for Bambu Lab printers, which is why Snapmaker 
 
 Own a Bambu Lab printer? You can open MakerWorld files as they are. The app can also **export a Bambu Studio project** of your tuned model, ready to share on MakerWorld.
 
+**Export for Bambu Lab printers** (under the model): pick the Bambu printer and the version, then **Export**. A progress bar shows each step: converting with Bambu Studio, fitting the model on that printer's plate, saving, and **slicing it once with Bambu Studio** to check that Bambu Studio accepts the file for that printer (a file it would refuse is never saved). A model in several colors needs a purge tower beside it: if there's no room, the app moves the model, and turns it if that helps, until both fit. If the model is too big for that printer's plate at any angle, or too tall, a red message says so. If the model fits but the tower doesn't, **Export without a purge tower** saves it without one: the printer then purges into its waste chute only, and a little of the old color can show where the colors change. The test slice can't check the purge tower itself (Bambu Studio's command line slices multicolor files in one filament), so open the file in Bambu Studio and slice it once before you upload it.
+
 ---
 
 ## Why a print can still fail

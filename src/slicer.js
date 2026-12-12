@@ -90,13 +90,25 @@ function carryValue(k, v, { slotMap = null, sameNozzle = true, extruders = 4 } =
   if (alias) v = alias;
   return !enumOk(k, v) || validate(k, v) ? null : v;
 }
+// Bambu Studio takes some values only in mm that Snapmaker Orca also takes as a percentage (line widths: "100%" of
+// the nozzle). Refused there with "Invalid parameter value(s)" (2.77.2). A percentage line width becomes mm of the
+// new printer's nozzle; any other percentage where the new printer's own value is in mm is left at that value.
+function noPercent(k, v, base) {
+  if (!/%$/.test(v) || !(k in base)) return v;
+  const own = String(first(base[k]));
+  if (/%$/.test(own)) return v;
+  if (!/line_width/.test(k)) return null;
+  const pct = parseFloat(v), noz = parseFloat(first(base.nozzle_diameter)) || 0.4;
+  return Number.isFinite(pct) && pct > 0 ? String(+(pct / 100 * noz).toFixed(3)) : null;
+}
 function designerSettings(cps, base, opts = {}) {
-  const { vIdx = null } = opts;
+  const { vIdx = null, mmOnly = false } = opts;
   const nVar = vIdx != null && Array.isArray(cps.print_extruder_variant) ? cps.print_extruder_variant.length : 0;
   const out = [];
   for (const k of Object.keys(cps)) {
     const raw = cps[k];
-    const v = carryValue(k, Array.isArray(raw) && nVar > 1 && raw.length === nVar ? raw[vIdx] : first(raw), opts);
+    let v = carryValue(k, Array.isArray(raw) && nVar > 1 && raw.length === nVar ? raw[vIdx] : first(raw), opts);
+    if (v != null && mmOnly) v = noPercent(k, v, base);
     if (v == null || (k in base && sameValue(base[k], v))) continue;
     out.push({ key: k, value: v });
   }
@@ -126,7 +138,9 @@ function restoreObjectSettings(origXml, outXml, opts = {}) {
     const lines = [];
     for (const [k, raw] of list) {
       if (have.has(k)) continue;
-      const v = carryValue(k, unxml(raw), opts);
+      let v = carryValue(k, unxml(raw), opts);
+      // Bambu Studio: line widths in mm only (see noPercent)
+      if (v != null && opts.mmOnly && /line_width/.test(k) && /%$/.test(v)) v = noPercent(k, v, { [k]: '0', nozzle_diameter: [String(opts.nozzle || 0.4)] });
       if (v == null) continue;
       lines.push(`${indent}<metadata key="${k}" value="${xml(v)}"/>`);
       have.add(k); restored++;
@@ -457,7 +471,7 @@ class Slicer {
       const outMs = zip.file('Metadata/model_settings.config');
       if (origMs && outMs) {
         const srcNozzle = parseFloat(first((ps || opts.carryFrom || {}).nozzle_diameter)), dstNozzle = parseFloat(M.nozzle || 0.4);
-        const r = restoreObjectSettings(await origMs.async('string'), await outMs.async('string'), { slotMap, extruders: M.extruders || 4,
+        const r = restoreObjectSettings(await origMs.async('string'), await outMs.async('string'), { slotMap, extruders: M.extruders || 4, mmOnly: /bambu/i.test(this.label), nozzle: dstNozzle,
           sameNozzle: !(srcNozzle && dstNozzle) || Math.abs(srcNozzle - dstNozzle) < 0.01 });
         if (r.restored) {
           zip.file('Metadata/model_settings.config', r.xml);
@@ -482,7 +496,7 @@ class Slicer {
     const cps = ps || opts.carryFrom;
     if (mode === 'converted' && cps) {
       const srcNozzle = parseFloat(first(cps.nozzle_diameter)), dstNozzle = parseFloat(first(base.nozzle_diameter));
-      carried.push(...designerSettings(cps, base, { vIdx, slotMap, extruders: M.extruders || 4,
+      carried.push(...designerSettings(cps, base, { vIdx, slotMap, extruders: M.extruders || 4, mmOnly: /bambu/i.test(this.label),
         sameNozzle: !(srcNozzle && dstNozzle) || Math.abs(srcNozzle - dstNozzle) < 0.01 }));
       applyChanges(base, carried);
       if (carried.length) notes.push(`Kept the creator's ${carried.length} setting${carried.length === 1 ? '' : 's'} (walls, infill, top and bottom, supports, brim, seam, ironing and the rest; speeds, temperatures and other printer settings come from the ${M.short || 'printer'}'s own profile)${vIdx != null ? ` (from their ${String(cps.print_extruder_variant[vIdx] || 'main nozzle').toLowerCase()} nozzle settings; this file uses a newer Bambu Studio format that’s converted separately)` : ''}.`);
@@ -737,7 +751,7 @@ class Slicer {
     if (carryFrom) {
       const vIdx = variantIndex(carryFrom);
       const srcNozzle = parseFloat(first(carryFrom.nozzle_diameter)), dstNozzle = parseFloat(first(t.nozzle_diameter));
-      carried.push(...designerSettings(carryFrom, t, { vIdx, slotMap, extruders: M.extruders || 4,
+      carried.push(...designerSettings(carryFrom, t, { vIdx, slotMap, extruders: M.extruders || 4, mmOnly: /bambu/i.test(this.label),
         sameNozzle: !(srcNozzle && dstNozzle) || Math.abs(srcNozzle - dstNozzle) < 0.01 }));
       if (carried.length) applyChanges(t, carried);
     }
@@ -778,6 +792,24 @@ class Slicer {
     const zip = await JSZip.loadAsync(await fs.readFile(out));
     if (await keepTextInfoZip(await JSZip.loadAsync(buffer), zip, { orca: !/bambu/i.test(this.label || '') })) return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     return fs.readFile(out);
+  }
+
+  // Slice a finished project once, exactly as saved, to prove the slicer accepts it for its printer (2.77.2: the Bambu
+  // export is checked this way before it's saved, so a file that would fail in Bambu Studio or on MakerWorld isn't).
+  // Nothing is repaired here: any refusal is the answer. → { seconds, warnings: [...] }; throws with the slicer's reason.
+  async verifySlice(buffer, plateIndex = 1) {
+    const dir = path.join(this.workDir, 'verify', sha(buffer, String(plateIndex), this.exe || ''));
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.mkdir(dir, { recursive: true });
+    const input = path.join(dir, 'input.3mf');
+    await fs.writeFile(input, buffer);
+    const started = Date.now();
+    const r = await this.run([...this.allowNewer(), '--slice', String(plateIndex), '--outputdir', dir, input], dir);
+    const ok = (await fs.readdir(dir)).some(f => /\.gcode$/.test(f)) && !(r.result && r.result.return_code !== 0);
+    if (!ok) throw this.failure(r, `${this.label} couldn’t slice the exported project for this printer`);
+    const warnings = r.result && Array.isArray(r.result.sliced_plates) ? r.result.sliced_plates.map(p => p.warning_message).filter(Boolean) : [];
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    return { seconds: Math.round((Date.now() - started) / 1000), warnings };
   }
 
   // Renumber the filaments in use to 1..n so they fit the toolheads (e.g. 1, 3, 5 → 1, 2, 3). With more filaments
@@ -1107,4 +1139,4 @@ function worldTris(item) {
   return out;
 }
 
-module.exports = { applyNozzleFlow, fitFlushTable, restoreProcessSettings, designerSettings, restoreObjectSettings, Slicer, PORTABLE, worldTris };
+module.exports = { noPercent, applyNozzleFlow, fitFlushTable, restoreProcessSettings, designerSettings, restoreObjectSettings, Slicer, PORTABLE, worldTris };

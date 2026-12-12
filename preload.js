@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('advisor', {
   usageResolve: (key, applied) => ipcRenderer.invoke('usage-resolve', { key, applied }),
   usageSetting: (on) => ipcRenderer.invoke('usage-setting', on),
   usageCheck: () => ipcRenderer.invoke('usage-check'),
+  onBambuProgress: (cb) => { const h = (_e, m) => cb(m); ipcRenderer.on('bambu-progress', h); return () => ipcRenderer.removeListener('bambu-progress', h); },
   usageTrack: (on) => ipcRenderer.invoke('usage-track', on),
   onUsageTrack: (cb) => ipcRenderer.on('usage-track', (_e, d) => cb(d)),
   onUsagePending: (cb) => ipcRenderer.on('usage-pending', (_e, d) => cb(d)),

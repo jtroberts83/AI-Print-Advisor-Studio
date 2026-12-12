@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.77.2
+- **Export for Bambu Lab printers shows its progress and its problems**: a progress bar with each step (converting,
+  fitting on the plate, saving, a test slice), and errors in red. Before, a model with no room for its purge tower
+  (e.g. a 135 × 162 mm 3-color tree on the A1 mini) only got a gray line of text, so Export seemed to do nothing.
+- **The model is moved and turned to fit**: when the purge tower doesn't fit beside the model, the app slides the model
+  and turns it (by its real outline, not its box) until the model and the tower both fit. A model too big for the
+  plate at any angle, or too tall, gets a clear red message. If only the tower doesn't fit: **Export without a purge
+  tower**.
+- **Every Bambu export is sliced once with Bambu Studio** before it's saved, so a file Bambu Studio would refuse never
+  reaches you or MakerWorld.
+- Fixed: exporting a project with Snapmaker Orca's percentage line widths ("100%") failed in Bambu Studio with
+  "Invalid parameter value(s)". They're now converted to millimeters for the Bambu nozzle.
+
 ## 2.77.1
 - Updated the app's built-in parts: Electron 45.6.1 (Chromium 156.0.8078.129 with the latest security fixes, Node.js
   24.23.0), ws 8.23.1 (printer connection fixes) and koffi 3.4.1 (used by the NFC spool tag reader). No changes to

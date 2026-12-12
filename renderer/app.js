@@ -1068,7 +1068,7 @@ async function openBambuExport(pre = null) {
   await toolheadsReady();
   if (!state.file) { toast('Open a model first.', 3000); return; }
   const dlg = $('bambuDialog');
-  $('bxStatus').textContent = 'Looking for Bambu Studio…'; $('bxPrinter').innerHTML = ''; $('bxExport').disabled = true;
+  bxProgress(false); bxStatus('Looking for Bambu Studio…'); $('bxPrinter').innerHTML = ''; $('bxExport').disabled = true;
   const extra = pre && !['recommended', 'original'].includes(pre) ? variantDef(pre) : null;
   $('bxVersion').innerHTML = `<option value="recommended" ${state.result ? '' : 'disabled'}>Recommended (the checked settings)</option><option value="original">Original</option>${extra ? `<option value="${esc(extra.id)}">${esc(extra.name)} (from Compare)</option>` : ''}`;
   $('bxVersion').value = extra ? extra.id : (pre === 'original' || !state.result ? 'original' : 'recommended');
@@ -1087,19 +1087,54 @@ async function openBambuExport(pre = null) {
 $('bxClose').onclick = () => $('bambuDialog').close();
 $('bambuLeftBtn').onclick = () => openBambuExport();
 $('bxLocate').onclick = async () => { if (await api.bambuLocate()) openBambuExport(); };
-$('bxExport').onclick = async () => {
+const bxStatus = (text, err = false) => { const el = $('bxStatus'); el.textContent = text; el.classList.toggle('bx-err', !!err); $('bxNoTower').classList.add('hidden'); };
+// progress bar: stages from the export (with where each starts); between them the bar creeps toward the next one
+const BX = { pct: 0, shown: 0, next: 0, timer: null, t0: 0 };
+const BX_NEXT = [[3, 40], [40, 48], [48, 62], [62, 94], [94, 100], [100, 100]];
+function bxProgress(on, { fail = false } = {}) {
+  const box = $('bxProg');
+  clearInterval(BX.timer); BX.timer = null;
+  if (on) {
+    Object.assign(BX, { pct: 0, shown: 1, next: 3, t0: Date.now() });
+    box.classList.remove('hidden', 'done', 'failed'); $('bxFill').style.width = '1%'; $('bxStep').textContent = 'Starting…'; $('bxTime').textContent = '';
+    BX.timer = setInterval(() => {
+      BX.shown += Math.max(0, BX.next - 1 - BX.shown) * 0.04;
+      $('bxFill').style.width = `${BX.shown.toFixed(1)}%`; box.setAttribute('aria-valuenow', String(Math.round(BX.shown)));
+      const sec = Math.round((Date.now() - BX.t0) / 1000);
+      $('bxTime').textContent = sec >= 2 ? `${Math.floor(sec / 60) ? `${Math.floor(sec / 60)} min ` : ''}${sec % 60} s` : '';
+    }, 400);
+  } else if (fail) box.classList.add('failed');
+  else box.classList.add('hidden');
+}
+if (api.onBambuProgress) api.onBambuProgress(({ label, pct }) => {
+  if (!BX.timer && pct < 100) return;
+  BX.pct = pct; BX.shown = Math.max(BX.shown, pct); BX.next = (BX_NEXT.find(([a]) => a === pct) || [pct, pct])[1];
+  $('bxStep').textContent = label; $('bxFill').style.width = `${BX.shown}%`;
+  if (pct >= 100) { $('bxProg').classList.add('done'); clearInterval(BX.timer); BX.timer = null; }
+});
+$('bxExport').onclick = () => bambuExport();
+$('bxNoTower').onclick = () => bambuExport({ noTower: true });
+async function bambuExport({ noTower = false } = {}) {
   const def = variantDef($('bxVersion').value);
   try { localStorage.setItem('bambuPrinter', $('bxPrinter').value); } catch { /* only a convenience */ }
   const pic = await fileThumbs(true);
   if (!pic) return;
-  $('bxExport').disabled = true; $('bxStatus').textContent = 'Converting and exporting with Bambu Studio… (a minute or two)';
+  $('bxExport').disabled = true; $('bxNoTower').disabled = true; bxStatus('Converting with Bambu Studio, then slicing it once to check it. This takes a few minutes.');
+  bxProgress(true);
   try {
-    const r = await withBusy('bambu', 'Exporting for Bambu Lab…', () => api.exportBambu({ machine: $('bxPrinter').value, changes: def.changes, objectChanges: def.objectChanges || null, rotations: def.rotations || state.rotations, plateIndex: state.plateIndex, variantName: def.name, ...pic }));
-    if (r) { $('bambuDialog').close(); toast(`Saved the ${r.machine.replace(/ 0\.4 nozzle$/, '')} version (${r.how})${r.mixes ? `. ${r.mixes === 1 ? 'The color mix is' : `The ${r.mixes} color mixes are`} now ${r.mixes === 1 ? 'a filament' : 'filaments'} of ${r.mixes === 1 ? 'its' : 'their'} own in the blended color, so it needs ${r.filaments} filaments in the AMS` : ''}.${r.moved ? ` The model was moved ${r.moved} mm on the plate to make room for the purge tower.` : ''} It’s a Bambu Studio project, ready to upload to MakerWorld.`, 10000, () => api.showInFolder(r.path)); }
-    else $('bxStatus').textContent = '';
-  } catch (e) { $('bxStatus').textContent = cleanErr(e); }
-  finally { $('bxExport').disabled = false; }
-};
+    const r = await withBusy('bambu', 'Exporting for Bambu Lab…', () => api.exportBambu({ machine: $('bxPrinter').value, changes: def.changes, objectChanges: def.objectChanges || null, rotations: def.rotations || state.rotations, plateIndex: state.plateIndex, variantName: def.name, noTower, ...pic }));
+    if (r) { $('bambuDialog').close(); toast(`Saved the ${r.machine.replace(/ 0\.4 nozzle$/, '')} version (${r.how})${r.mixes ? `. ${r.mixes === 1 ? 'The color mix is' : `The ${r.mixes} color mixes are`} now ${r.mixes === 1 ? 'a filament' : 'filaments'} of ${r.mixes === 1 ? 'its' : 'their'} own in the blended color, so it needs ${r.filaments} filaments in the AMS` : ''}.${r.turned ? ` The model was turned ${Math.abs(r.turned)}° and moved ${r.moved} mm so it fits the plate${r.towerOff ? '' : ' with its purge tower'}.` : r.moved ? ` The model was moved ${r.moved} mm on the plate to make room for the purge tower.` : ''}${r.verified ? ` Bambu Studio sliced it for this printer without errors${r.warnings && r.warnings.length ? ` (with a warning: ${r.warnings.join(' ')})` : ''}.` : ''}${r.towerOff ? ' It has no purge tower: the printer purges into its waste chute only.' : ''} It’s a Bambu Studio project, ready to upload to MakerWorld.`, 10000, () => api.showInFolder(r.path)); }
+    else bxStatus('');
+    bxProgress(false);
+  } catch (e) {
+    bxProgress(false, { fail: true });
+    const msg = cleanErr(e), noRoom = /^\[noroom\] /.test(msg);
+    bxStatus(msg.replace(/^\[(noroom|toobig|sliceerr)\] /, ''), true);
+    if (noRoom) $('bxNoTower').classList.remove('hidden');
+    $('bxStatus').scrollIntoView({ block: 'nearest' });
+  }
+  finally { $('bxExport').disabled = false; $('bxNoTower').disabled = false; }
+}
 
 // ---------- convert without AI ----------
 $('quickSaveBtn').onclick = () => { if (!state.file) { toast('Open a model first.', 3000); return; } save3mf(null, { noAI: true }); };

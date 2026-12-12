@@ -16,6 +16,7 @@ const { expand: expandMix, parseMixes, blendHex, addMix, assignFilament } = requ
 const { getMachine, setMachine } = require('./src/machine');
 const Nozzles = require('./src/nozzles');
 const { UsageLog } = require('./src/usage');
+const PlatePlan = require('./src/plateplan');
 const { analyzeWithClaude, buildRows, buildSystemPrompt, buildUserContent } = require('./src/claude');
 const { buildChatPrompt, saveImages, parseChatAnswer } = require('./src/chatmode');
 const { ProfileLibrary, candidateExecutables, orcaSingleInstance } = require('./src/profiles');
@@ -1622,6 +1623,58 @@ async function findBambuStudio() {
 // model with many colour changes per layer grows the tower past the bed (Bambu Studio then refuses the G-code). The
 // tower grows toward the back (+Y) from wipe_tower_y. In order of preference: Bambu's spot, the nearest spot where it
 // fits, or sliding the objects forward (or back) to make room. Returns { dx, dy } when the objects should move.
+// The plate and tower sizes the placement works with (shared by placePurgeTower and planOnPlate).
+function towerGeom(ps, filamentsUsed) {
+  const pts = (ps.printable_area || []).map(p => String(p).split('x').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
+  if (pts.length < 3) return null;
+  const W = Math.max(...pts.map(p => p[0])), D = Math.max(...pts.map(p => p[1]));
+  const brim = Number(ps.prime_tower_brim_width) || 3, width = Number(ps.prime_tower_width) || 35;
+  const gap = (Number(ps.brim_width) || 5) + 5, edge = 3;
+  const tw = Math.max(width + 2 * brim, 60 + 2 * filamentsUsed);
+  const fixed = [];
+  const ex = (ps.bed_exclude_area || []).map(p => String(p).split('x').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
+  if (ex.length >= 3) fixed.push({ x0: Math.min(...ex.map(p => p[0])) - edge, x1: Math.max(...ex.map(p => p[0])) + edge, y0: Math.min(...ex.map(p => p[1])) - edge, y1: Math.max(...ex.map(p => p[1])) + edge });
+  return { W, D, brim, gap, edge, tw, fixed };
+}
+// Slide and turn the plate's objects (as one group) so they, and the purge tower when one is needed, fit the plate.
+// → { matrix, angle, dx, dy, tower } (tower position written into ps), { tooBig }, { noRoom, towerMm } or null.
+function planOnPlate(ps, proj, plateIndex, filamentsUsed) {
+  const g = towerGeom(ps, filamentsUsed);
+  if (!g) return null;
+  const mem = plateMembership(proj);
+  const onPlate = proj.items.filter(it => { const m = mem.get(it.index) || {}; return m.plate === plateIndex || (proj.plates.length <= 1 && m.where !== 'inside' && m.bbox); });
+  if (!onPlate.length) return null;
+  const rect = (mem.get(onPlate[0].index) || {}).rect || { x0: 0, y0: 0 };
+  const outline = [];
+  for (const it of onPlate) for (const m of it.meshes) {
+    if (m.type === 'support' || m.type === 'other') continue;
+    const V = m.mesh.vertices, T = m.transform;
+    for (let i = 0; i < V.length; i += 3) outline.push([V[i] * T[0] + V[i + 1] * T[3] + V[i + 2] * T[6] + T[9] - rect.x0, V[i] * T[1] + V[i + 1] * T[4] + V[i + 2] * T[7] + T[10] - rect.y0]);
+  }
+  const tower = filamentsUsed >= 2 ? g.tw : 0;
+  // the tower size is the one measured in Bambu Studio (its ribbed tower grows past its set width); the test slice
+  // can't check it (Bambu Studio's command line slices multicolour projects in one filament, so it builds no tower)
+  const p = PlatePlan.plan({ outline, W: g.W, D: g.D, edge: g.edge, gap: g.gap, tower, fixed: g.fixed });
+  if (!p || p.tooBig) return p;
+  if (p.noRoom) return { noRoom: true, towerMm: Math.round(g.tw) };
+  // plan coordinates are the plate's; build transforms are in the project's (plates side by side)
+  const matrix = PlatePlan.moveMatrix({ angle: p.angle, dx: p.dx, dy: p.dy, cx: p.cx + rect.x0, cy: p.cy + rect.y0 });
+  if (p.tower) {
+    const setAt = (k, v) => { const a = [].concat(ps[k]); while (a.length < plateIndex) a.push(a[a.length - 1] ?? '0'); a[plateIndex - 1] = String(+v.toFixed(1)); ps[k] = a; };
+    setAt('wipe_tower_x', p.tower.x + g.brim); setAt('wipe_tower_y', p.tower.y + g.brim);
+  }
+  return { ...p, matrix };
+}
+// Keep the tower's saved position on the plate (Bambu Studio refuses a project whose tower is off it, even unused).
+function clampTower(ps, plateIndex) {
+  const g = towerGeom(ps, 2);
+  if (!g) return;
+  for (const [k, max] of [['wipe_tower_x', g.W], ['wipe_tower_y', g.D]]) {
+    if (ps[k] == null) continue;
+    const a = [].concat(ps[k]).map(v => { const n = Number(v); return Number.isFinite(n) ? String(+Math.min(Math.max(n, g.edge), Math.max(g.edge, max - g.tw)).toFixed(1)) : v; });
+    ps[k] = Array.isArray(ps[k]) ? a : a[0];
+  }
+}
 function placePurgeTower(ps, proj, plateIndex, filamentsUsed = 2) {
   if (filamentsUsed < 2) return null;
   const pts = (ps.printable_area || []).map(p => String(p).split('x').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
@@ -1730,7 +1783,9 @@ ipcMain.handle('bambu-locate', async () => {
   const cfg = await readConfig(); cfg.bambuPath = r.filePaths[0]; await writeConfig(cfg);
   return r.filePaths[0];
 });
-ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rotations, plateIndex, variantName, thumbs, thumbPlate }) => { await S.ready;
+// the export window's progress bar: each stage and roughly how far along the whole export it starts (2.77.2)
+const bambuStage = (label, pct) => { progress(label); toWindow('bambu-progress', { label, pct }); };
+ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rotations, plateIndex, variantName, thumbs, thumbPlate, noTower }) => { await S.ready;
   if (!S.base) throw new Error('Open a model first.');
   assertRightPrinter();
   const exe = await findBambuStudio();
@@ -1745,15 +1800,16 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
   const slots = (S.slots || [{ slot: 1, type: 'PLA' }]).map(x => ({ slot: x.slot, type: x.type, preset: lib.presetForMaterial(x.type) }));
   const saved = getMachine();
   setMachine(lib.machineFacts());
-  let out, how, mixes = [], ps0 = null, moved = 0;
+  let out, how, mixes = [], ps0 = null, moved = 0, towerOff = false, turned = 0, verified = null;
   try {
-    progress(`Converting to the ${lib.machine} with ${lib.slicer.label}…`);
+    bambuStage(`Converting the project to the ${lib.machine.replace(/ [\d.]+ nozzle$/, '')} with ${lib.slicer.label}…`, 3);
     const proj = await load3mf(u1.buffer);
     // a model too big for the chosen printer: Bambu Studio (and MakerWorld's check) would refuse the plate as empty
     const fit = analyzePlate(proj, plateIndex || 1, {}, { orient: false }).totals, M = lib.machineFacts();
-    if (!fit.fitsBuildVolume) {
-      throw new Error(`The model is ${Math.round(fit.sizeMm.x)} × ${Math.round(fit.sizeMm.y)} × ${Math.round(fit.sizeMm.z)} mm, too big for the ${lib.machine.replace(/ [\d.]+ nozzle$/, '')} (it prints up to ${M.bed.width} × ${M.bed.depth} × ${M.height} mm). `
-        + 'Pick a bigger printer, or scale the model down first. MakerWorld rejects a plate with nothing fully on it.');
+    // too tall can't be helped by moving or turning it; too wide or deep is checked once it's converted, at every angle
+    if (fit.sizeMm.z > M.height + 0.01) {
+      throw new Error(`[toobig] The model is ${Math.round(fit.sizeMm.z)} mm tall, too tall for the ${lib.machine.replace(/ [\d.]+ nozzle$/, '')} (it prints up to ${M.height} mm high). `
+        + 'Pick a bigger printer, or lay the model down or scale it down first.');
     }
     let base;
     try { base = await slicer.prepareBase(u1.buffer, proj, slots); how = 'converted by Bambu Studio'; }
@@ -1808,30 +1864,63 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
     const ba = analyzePlate(bproj, plateIndex || 1, {}, { orient: false });
     const bfix = withCompat({ baseSettings: { ...ps, __converted: true }, usedSlots: ba.totals.extrudersUsed, objectCount: ba.totals.objectCount });
     applyChanges(ps, bfix.changes);
+    bambuStage('Fitting the model and its purge tower on the plate…', 40);
+    // Room on the plate for the model and, in several colours, its purge tower: first only the tower is placed
+    // beside it; if there's no room, the model is slid and turned (as one group) until both fit (2.77.2).
+    const P = plateIndex || 1, nUsed = ba.totals.extrudersUsed.length, Mb = lib.machineFacts();
+    const short0 = lib.machine.replace(/ [\d.]+ nozzle$/, '');
+    const flatFits = ba.totals.sizeMm.x <= Mb.bed.width && ba.totals.sizeMm.y <= Mb.bed.depth;
     let shift = null;
-    try { shift = placePurgeTower(ps, bproj, plateIndex || 1, ba.totals.extrudersUsed.length); }
-    catch (e) { logLine('bambu export: purge tower left where it was:', e.message); }
-    // a model in several colours needs a purge tower beside it; with no room the file fails Bambu Studio's and
-    // MakerWorld's checks ("G-code outside of the printable area"), so say so instead of saving it
-    if (shift && shift.noRoom) {
-      throw new Error(`There's no room on the ${lib.machine.replace(/ [\d.]+ nozzle$/, '')}'s plate for the purge tower (about ${shift.towerMm} mm square) beside this model, and a print in ${ba.totals.extrudersUsed.length} colours needs one. `
-        + 'Pick a printer with a bigger plate, or scale the model down a little. MakerWorld rejects a file whose tower is off the plate.');
+    if (flatFits) {
+      try { shift = placePurgeTower(ps, bproj, P, nUsed); }
+      catch (e) { logLine('bambu export: purge tower left where it was:', e.message); }
+    }
+    if (!flatFits || (shift && shift.noRoom)) {
+      const wantTower = nUsed >= 2 && !noTower;
+      const pl = planOnPlate(ps, bproj, P, wantTower ? nUsed : 0);
+      if (!pl || pl.tooBig) {
+        throw new Error(`[toobig] The model is too big for the ${short0}'s ${Mb.bed.width} × ${Mb.bed.depth} mm plate: at ${Math.round(ba.totals.sizeMm.x)} × ${Math.round(ba.totals.sizeMm.y)} mm it doesn't fit at any angle. `
+          + 'Pick a printer with a bigger plate, or scale the model down first.');
+      }
+      if (pl.noRoom) {
+        throw new Error(`[noroom] The model fits on the ${short0}'s plate, but not together with the purge tower (about ${pl.towerMm} mm square) that a print in ${nUsed} colours needs, however it's moved or turned. `
+          + 'Pick a printer with a bigger plate, scale the model down a little, or export it without a purge tower.');
+      }
+      if (nUsed >= 2 && !wantTower) { ps.enable_prime_tower = '0'; towerOff = true; logLine('bambu export: no room for the purge tower; exported without one (the user chose to)'); }
+      const mem = plateMembership(bproj), updates = {};
+      for (const it of bproj.items) { const m = mem.get(it.index) || {}; if (m.plate === P || (bproj.plates.length <= 1 && m.where !== 'inside')) updates[it.index] = compose(it.buildTransform, pl.matrix); }
+      for (const it of bproj.items) if (!(it.index in updates) && (mem.get(it.index) || {}).plate === P) updates[it.index] = compose(it.buildTransform, pl.matrix);
+      z.file(bproj.rootPath, setBuildTransforms(await z.file(bproj.rootPath).async('string'), updates));
+      moved = Math.round(Math.hypot(pl.dx, pl.dy)); turned = Math.round(pl.angle);
+      logLine(`bambu export: model ${turned ? `turned ${turned}° and ` : ''}moved ${moved} mm to fit${pl.tower ? ` with the purge tower at ${Math.round(pl.tower.x)}, ${Math.round(pl.tower.y)}` : ''}`);
+      shift = null;
     }
     try {
-      if (shift) {
+      if (shift && !shift.noRoom) {
         moved = Math.round(Math.hypot(shift.dx, shift.dy));
         const mem = plateMembership(bproj), updates = {};
-        for (const it of bproj.items) if ((mem.get(it.index) || {}).plate === (plateIndex || 1)) updates[it.index] = compose(it.buildTransform, [1, 0, 0, 0, 1, 0, 0, 0, 1, shift.dx, shift.dy, 0]);
+        for (const it of bproj.items) if ((mem.get(it.index) || {}).plate === P) updates[it.index] = compose(it.buildTransform, [1, 0, 0, 0, 1, 0, 0, 0, 1, shift.dx, shift.dy, 0]);
         z.file(bproj.rootPath, setBuildTransforms(await z.file(bproj.rootPath).async('string'), updates));
       }
     } catch (e) { logLine('bambu export: purge tower left where it was:', e.message); }
+    // a tower that's off (or not needed) still has a position, and Bambu Studio checks it's on the plate
+    clampTower(ps, P);
     z.file('Metadata/project_settings.config', JSON.stringify(ps, null, 4)); ps0 = ps;
     await Slicer.plateBedTypes(z);
-    progress('Saving it with Bambu Studio…');
+    bambuStage(`Saving it with ${lib.slicer.label}…`, 48);
     out = await slicer.exportRoundTrip(await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
     out = await writeNozzleRack(out, lib.flatten('machine', lib.machine));
+    // and slice it once, as saved, so a file Bambu Studio (or MakerWorld) would refuse is never handed over
+    bambuStage(`Slicing it once with ${lib.slicer.label} to check it prints on the ${short0}…`, 62);
+    try { verified = await slicer.verifySlice(out, P); }
+    catch (e) {
+      throw new Error(`[sliceerr] ${String(e.message || e)}`);
+    }
+    logLine(`bambu export: ${lib.slicer.label} sliced it for the ${short0} in ${verified.seconds} s${verified.warnings.length ? ` (warnings: ${verified.warnings.join(' | ')})` : ''}`);
   } finally { setMachine(saved); }
+  bambuStage('Adding the pictures…', 94);
   out = await addPackageThumbnails(out, thumbs, plateIndex || 1, !!thumbPlate).catch(() => out);
+  bambuStage('Done. Choose where to save it.', 100);
   const short = lib.machine.replace(/^Bambu Lab\s+/, '').replace(/\s+[\d.]+ nozzle$/, '');
   const r = await dialog.showSaveDialog(win, { title: `Save the ${short} version`, defaultPath: path.join(path.dirname(S.filePath), `${printName()}${advisorStamp(`Bambu ${short}`)}.3mf`), filters: [{ name: '3MF project', extensions: ['3mf'] }] });
   if (r.canceled || !r.filePath) return null;
@@ -1841,7 +1930,7 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
   const model = await oz.file('3D/3dmodel.model').async('string');
   const application = (/<metadata name="Application">([^<]*)</.exec(model) || [])[1] || null;
   const printer = JSON.parse(await oz.file('Metadata/project_settings.config').async('string')).printer_settings_id;
-  return { path: r.filePath, machine: lib.machine, how, application, printer, mixes: mixes.length, moved, filaments: Array.isArray(ps0 && ps0.filament_colour) ? ps0.filament_colour.length : null };
+  return { path: r.filePath, machine: lib.machine, how, application, printer, mixes: mixes.length, moved, turned, towerOff, verified: !!verified, warnings: verified ? verified.warnings : [], filaments: Array.isArray(ps0 && ps0.filament_colour) ? ps0.filament_colour.length : null };
 });
 
 // ---------- filament inventory and colour remix ----------

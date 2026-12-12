@@ -697,9 +697,13 @@
       <label class="field"><span>Bambu printer</span><select id="bxPrinter"></select></label>
       <label class="field"><span>Version</span><select id="bxVersion"></select></label>
       <p class="hint">Snapmaker Orca color mixes become <b>a filament of their own in the blended color</b>, so the model looks the same. (Blending them on a Bambu AMS would swap spools on every layer: days longer and kilograms of purge.)</p>
+      <div class="bx-prog hidden" id="bxProg" role="progressbar" aria-label="Export progress" aria-valuemin="0" aria-valuemax="100">
+        <div class="bx-track"><div class="bx-fill" id="bxFill"></div></div>
+        <div class="bx-prog-row"><span id="bxStep"></span><span class="muted" id="bxTime"></span></div>
+      </div>
       <p class="hint" id="bxStatus"></p>
       <p class="hint">Not test-printed on that printer? Say so in your MakerWorld description (e.g. “converted from a tested Snapmaker U1 profile”).</p>
-      <div class="row-btns"><button class="btn primary" id="bxExport">Export</button> <button class="btn hidden" id="bxLocate">Locate Bambu Studio…</button></div>
+      <div class="row-btns"><button class="btn primary" id="bxExport">Export</button> <button class="btn hidden" id="bxNoTower" title="Bambu printers can purge into their waste chute only. Without the tower the nozzle isn't wiped clean after each color change, so a little of the old color can show at the changes.">Export without a purge tower</button> <button class="btn hidden" id="bxLocate">Locate Bambu Studio…</button></div>
     </div>
   </dialog>
 
