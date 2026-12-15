@@ -374,6 +374,8 @@ The **Print history** tab (on the right of the main window) lists the prints fro
 
 Click a card to open it: the full details (start and finish, print time against the slicer's estimate, each filament and its weight, layers, height, slicer and file name), where it stopped, and the buttons to rate it **Good**, **Had issues** or **Failed** (so future recommendations learn from it), **🔧 Troubleshoot…** and **🏅 Certificate…**. Click the picture to see it big, with the same details. Pictures are read from the printer as you scroll and kept on your PC; a print whose G-code was deleted from the printer has no picture.
 
+With the Print Monitor on, a print also shows **📷 Photo** when the monitor took its final camera photo, and **🎬 Timelapse** when the printer recorded a timelapse video of it (switch timelapse on when you send the print). Open the print, or its big picture, and click the photo to see it large or the timelapse to play it; both have **⛶ Full screen** (Esc to come back) and **⬇ Save…** to keep a copy. The photos are kept on your PC; timelapses stay on the printer and play from it, so the printer must be on.
+
 Above the list, the dropdowns show only **Completed**, **Cancelled**, **Failed** or **Printing now** prints, or one printer's prints, and the search box finds prints by name (for example “deer”). The strip under them sums up the prints shown: how many, the share that succeeded (with a bar of completed, cancelled and failed), the hours of printing and the filament used.
 
 <img src="images/12-print-history.jpg" alt="The Print history tab: filters, a summary strip, and print cards grouped by day" width="480">

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.79.0
+- **Each print's camera photo and timelapse in Print history**: prints the Print Monitor photographed show a
+  **📷 Photo** tag, and prints the printer recorded a timelapse of show **🎬 Timelapse**. Open the print (or its big
+  picture) to see the final photo and play the timelapse, each with **⛶ Full screen** and **⬇ Save…**. Photos are the
+  ones the Print Monitor keeps on your PC; timelapses play straight from the printer (the Print Monitor must be on).
+  A print of the same file again gets its own photo and video, matched by the printer and the time it ran.
+
 ## 2.78.0
 - **A cleaner Print history**: each print is now a card with the slicer's picture of the model, a bold name, a colored
   status bar and badge, its print time and the filament colors and weight it used. Prints are grouped under **Today**,

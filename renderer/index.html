@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self'">
   <title>AI 3D Print Advisor Studio</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -523,8 +523,22 @@
         <h2 id="hpTitle"></h2>
         <div id="hpStatus" data-no-gloss></div>
         <div id="hpDetails" data-no-gloss></div>
+        <div class="media-row" id="hpMedia" hidden data-no-gloss></div>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="mediaDialog" class="mediadlg" aria-labelledby="mdTitle" data-no-gloss>
+    <div class="md-head">
+      <h2 id="mdTitle"></h2>
+      <div class="md-acts">
+        <button type="button" class="btn" id="mdFull" title="Fill the screen (Esc to come back)">⛶ Full screen</button>
+        <a class="btn" id="mdSave" download title="Save a copy on this PC">⬇ Save…</a>
+        <button type="button" class="btn ghost" id="mdClose">Close</button>
+      </div>
+    </div>
+    <div class="md-stage" id="mdStage"></div>
+    <p class="hint" id="mdInfo" data-no-gloss></p>
   </dialog>
 
   <dialog id="sendDialog" class="send">

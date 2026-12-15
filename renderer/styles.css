@@ -1311,3 +1311,30 @@ dialog.usage { width: min(760px, 96vw); padding: 0; }
 .histpic .hist-dl { font-size: 13.5px; gap: 6px 16px; }
 .histpic .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .25) inset; }
 @media (max-width: 700px) { .histpic .hp-body { flex-direction: column; } .histpic .hp-pic { width: 100%; } }
+
+/* the printer camera's final photo and timelapse of a print (Print history) */
+.pill.cam { color: var(--ink); }
+.media-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.media-row[hidden] { display: none; }
+.mthumb { position: relative; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 6px; padding: 0; cursor: zoom-in; overflow: hidden;
+  background: #11161b center / cover no-repeat; color: #fff; }
+.mthumb.vid { cursor: pointer; }
+.mthumb:hover, .mthumb:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mthumb .mlbl { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 5px; text-align: left; font-size: 11.5px; font-weight: 700;
+  background: linear-gradient(transparent, rgb(0 0 0 / .75)); text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
+.mthumb .mzoom { position: absolute; top: 5px; right: 6px; font-size: 14px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: rgb(0 0 0 / .45); }
+.mthumb .mplay { position: absolute; left: 50%; top: 45%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%;
+  background: rgb(0 0 0 / .55); box-shadow: 0 0 0 2px rgb(255 255 255 / .85); transition: transform .15s; }
+.mthumb .mplay::after { content: ""; position: absolute; left: 15px; top: 11px; border-style: solid; border-width: 9px 0 9px 15px; border-color: transparent transparent transparent #fff; }
+.mthumb:hover .mplay { transform: scale(1.1); background: var(--accent); }
+.histpic .media-row { margin-top: 14px; }
+.mediadlg { width: min(1100px, 94vw); }
+.mediadlg .md-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.mediadlg .md-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mediadlg .md-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.mediadlg .md-acts a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+.mediadlg .md-stage { background: #000; border-radius: var(--radius-m); display: grid; place-items: center; overflow: hidden; min-height: 200px; }
+.mediadlg .md-stage img, .mediadlg .md-stage video { display: block; max-width: 100%; max-height: 72vh; object-fit: contain; }
+.mediadlg .md-stage img { cursor: zoom-in; }
+.mediadlg .md-stage img:fullscreen, .mediadlg .md-stage video:fullscreen { max-height: none; width: 100%; height: 100%; background: #000; cursor: zoom-out; }
+.mediadlg .hint { margin: 8px 0 0; font-size: 12.5px; }

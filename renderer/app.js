@@ -2670,7 +2670,59 @@ function histPills(j) {
   if (j.stop && j.stop.layer) p.push(`<span class="pill stopat" title="Where it stopped">Stopped at layer ${j.stop.layer}${j.stop.total ? `/${j.stop.total}` : ''}</span>`);
   if (j.diagnoses && j.diagnoses[0]) p.push('<span class="pill diag" title="The troubleshooter’s diagnosis is saved with this print">🔧 Diagnosed</span>');
   if (j.run) p.push('<span class="pill adv" title="Printed with settings recommended by this app">✨ Advisor</span>');
+  const md = HMx.media[j.id];
+  if (md && md.photos.length) p.push('<span class="pill cam" title="The printer camera’s final photo: open the print to see it">📷 Photo</span>');
+  if (md && md.videos.length) p.push('<span class="pill cam" title="The printer’s timelapse video: open the print to watch it">🎬 Timelapse</span>');
   return p.join('');
+}
+// the Print Monitor's camera media of each print: its final photo and the printer's timelapse video
+const HMx = { media: {}, gen: 0 };
+const mbText = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${(b / 1048576).toFixed(1)} MB`);
+const whenText = (s) => new Date(s * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+function mediaInto(el, j) {
+  const m = HMx.media[j.id];
+  el.hidden = !m;
+  if (!m) { el.innerHTML = ''; return; }
+  const p = m.photos[0], v = m.videos[0];
+  el.innerHTML = `${p ? `<button type="button" class="mthumb" data-mphoto title="The printer camera’s final photo: click to see it big"><span class="mlbl">📷 Final photo</span><span class="mzoom" aria-hidden="true">⤢</span></button>` : ''}${v ? `<button type="button" class="mthumb vid" data-mvideo title="Watch the timelapse"><span class="mplay" aria-hidden="true"></span><span class="mlbl">🎬 Timelapse${v.size ? ` · ${mbText(v.size)}` : ''}</span></button>` : ''}`;
+  const pb = el.querySelector('[data-mphoto]'), vb = el.querySelector('[data-mvideo]');
+  if (pb) { pb.style.backgroundImage = `url("${p.src}")`; pb.onclick = () => openMedia('photo', j); }
+  if (vb) { if (v.cover) vb.style.backgroundImage = `url("${v.cover}")`; vb.onclick = () => openMedia('video', j); }
+}
+function openMedia(kind, j) {
+  const m = HMx.media[j.id]; if (!m) return;
+  const { name } = histName(j.filename), stage = $('mdStage');
+  if (kind === 'photo') {
+    const p = m.photos[0];
+    $('mdTitle').textContent = `${name}: final photo`;
+    stage.innerHTML = `<img src="${p.src}" alt="The printer camera’s photo of ${esc(name)}" title="Click for full screen">`;
+    stage.querySelector('img').onclick = (e) => (document.fullscreenElement ? document.exitFullscreen() : e.target.requestFullscreen()).catch(() => {});
+    $('mdSave').href = `${p.src}?download=1`;
+    $('mdInfo').textContent = `Taken by the Print Monitor${p.kind ? ` ${p.kind}` : ''}, ${whenText(p.taken)}, on ${j.printer}. Kept on this PC.`;
+  } else {
+    const v = m.videos[0];
+    $('mdTitle').textContent = `${name}: timelapse`;
+    stage.innerHTML = `<video controls autoplay playsinline preload="metadata" src="${v.src}"${v.cover ? ` poster="${v.cover}"` : ''}></video>`;
+    $('mdSave').href = `${v.src}?download=1`;
+    $('mdInfo').textContent = `Recorded by ${j.printer}${v.modified ? `, ${whenText(v.modified)}` : ''}${v.size ? ` · ${mbText(v.size)}` : ''}. Played from the printer.`;
+  }
+  $('mediaDialog').showModal();
+}
+$('mdFull').onclick = () => { const el = $('mdStage').querySelector('img,video'); if (el) el.requestFullscreen().catch(() => {}); };
+$('mdClose').onclick = () => $('mediaDialog').close();
+$('mediaDialog').addEventListener('close', () => { if (!$('mediaDialog').open) $('mdStage').innerHTML = ''; });   // stops the video (unless it was opened again)
+async function loadHistMedia(h) {
+  if (!api.historyMedia) return;
+  const gen = ++HMx.gen;
+  let r; try { r = await api.historyMedia(); } catch { return; }
+  if (gen !== HMx.gen || state.history !== h) return;
+  HMx.media = (r && r.media) || {};
+  for (const el of $('historyBody').querySelectorAll('.job')) {
+    const j = h.jobs[Number(el.dataset.i)];
+    if (!HMx.media[j.id]) continue;
+    el.querySelector('.job-head .pills').innerHTML = histPills(j);
+    mediaInto(el.querySelector('[data-media]'), j);
+  }
 }
 // thumbnails: read only as cards scroll into view, a few at a time, kept for the session
 const HT = { cache: new Map(), queue: [], busy: 0, io: null };
@@ -2710,6 +2762,7 @@ async function openHistPic(j) {
   $('hpTitle').textContent = name;
   $('hpStatus').innerHTML = `${histStPill(j)}<span class="pills">${histPills(j)}</span>`;
   $('hpDetails').innerHTML = histDetails(j);
+  mediaInto($('hpMedia'), j);
   const pic = $('hpPic');
   const show = (url) => { pic.innerHTML = url ? `<img src="${url}" alt="The slicer’s picture of ${esc(name)}">` : `<div class="none"><span class="ph" aria-hidden="true"></span><p>${j.thumb ? 'The printer no longer has this print’s picture (its G-code was deleted).' : 'This print has no picture: the slicer didn’t add one to the G-code.'}</p></div>`; };
   if (HT.cache.has(j.id) || !j.thumb || !api.historyThumb) show(HT.cache.get(j.id) || null);
@@ -2800,7 +2853,7 @@ function wireStop(el, h) {
 }
 async function loadHistory() {
   stopGen++;
-  $('historyFilter').hidden = true; $('historySum').hidden = true;
+  $('historyFilter').hidden = true; $('historySum').hidden = true; HMx.media = {}; HMx.gen++;
   $('historyBody').innerHTML = '<p class="progress-line">Reading print history…</p>';
   try {
     const h = await withBusy('history', 'Reading print history from your printers…', () => api.historyList());
@@ -2833,6 +2886,7 @@ async function loadHistory() {
           </button>
         </div>
         <div class="job-x" id="jobx${i}"${open ? '' : ' hidden'}>
+          <div class="media-row" data-media hidden data-no-gloss></div>
           ${histDetails(j)}
           ${STOPPED.has(j.status) && api.historyStop ? `<div class="stop">${stopHtml(j.stop)}</div>` : ''}
           ${j.diagnoses && j.diagnoses[0] ? `<div class="diag"><b>Diagnosis ${new Date(j.diagnoses[0].at).toLocaleDateString()}:</b> ${esc(j.diagnoses[0].summary)}</div>` : ''}
@@ -2875,6 +2929,7 @@ async function loadHistory() {
     $('historyBody').querySelectorAll('.job .stop').forEach((el) => wireStop(el, h));
     watchThumbs(h);
     $('historyFilter').hidden = false; filterHistory();
+    loadHistMedia(h);
     if (api.historyStop) findStops(h, stopGen);
   } catch (e) { $('historyBody').innerHTML = `<p class="error">${esc(cleanErr(e))}</p>`; }
 }

@@ -17,6 +17,7 @@ const { getMachine, setMachine } = require('./src/machine');
 const Nozzles = require('./src/nozzles');
 const { UsageLog } = require('./src/usage');
 const PlatePlan = require('./src/plateplan');
+const HistMedia = require('./src/historymedia');
 const { analyzeWithClaude, buildRows, buildSystemPrompt, buildUserContent } = require('./src/claude');
 const { buildChatPrompt, saveImages, parseChatAnswer } = require('./src/chatmode');
 const { ProfileLibrary, candidateExecutables, orcaSingleInstance } = require('./src/profiles');
@@ -3638,6 +3639,42 @@ async function jobThumb(job) {
   else thumbMiss.add(key);
   return url;
 }
+// The Print Monitor's camera media for the Print history list: each print's final photo (taken by the monitor, on this
+// PC) and its timelapse video (on the printer; listed read-only, streamed through the monitor's own address).
+const tlLists = new Map();   // printer id → { at, list }: the printer's timelapse list, read at most once a minute
+ipcMain.handle('history-media', async () => { await S.ready;
+  const jobs = S.lastJobs || [];
+  if (FAKE_PRINTER || DEMO || !jobs.length) return { media: {}, monitor: false };
+  const root = path.join(app.getPath('userData'), 'monitor', 'gallery'), photos = [];
+  for (const pid of await fs.readdir(root).catch(() => [])) {
+    for (const f of await fs.readdir(path.join(root, pid)).catch(() => [])) {
+      if (!f.endsWith('.json')) continue;
+      try {
+        const m = JSON.parse(await fs.readFile(path.join(root, pid, f), 'utf8'));
+        if (/^[\w .()#&,'+-]+\.jpg$/.test(m.file || '')) photos.push({ pid, file: m.file, printer_name: m.printer_name, job: m.job, taken: m.taken, kind: m.kind || '' });
+      } catch {}
+    }
+  }
+  const videos = {}, watches = [...Monitor.watches.values()];
+  await Promise.all(watches.map(async (w) => {
+    const c = tlLists.get(w.id);
+    let list = c && Date.now() - c.at < 60000 ? c.list : null;
+    if (!list) {
+      list = await Promise.race([w.listTimelapses(), new Promise((_r, rej) => setTimeout(() => rej(new Error('timeout')), 8000))]).catch(() => null);
+      if (list) tlLists.set(w.id, { at: Date.now(), list });
+    }
+    if (list) videos[w.cfg.name] = list.map(v => ({ ...v, pid: w.id }));
+  }));
+  const enc = (s) => String(s).split('/').map(encodeURIComponent).join('/');
+  const media = {};
+  for (const [id, m] of Object.entries(HistMedia.matchMedia(jobs, { photos, videos }))) {
+    media[id] = {
+      photos: m.photos.map(p => ({ src: `/api/monitor/gallery/${encodeURIComponent(p.pid)}/${encodeURIComponent(p.file)}`, taken: p.taken, kind: p.kind })),
+      videos: m.videos.map(v => { const f = (p) => `/api/monitor/p/${encodeURIComponent(v.pid)}/file/${v.root}/${enc(p)}`; return { src: f(v.path), cover: v.cover ? f(v.cover) : null, size: v.size || 0, modified: v.modified || 0, name: v.path.split('/').pop() }; }),
+    };
+  }
+  return { media, monitor: watches.length > 0 };
+});
 ipcMain.handle('report-thumb', async (_e, jobId) => { await S.ready; return jobThumb((S.reportJobs || []).find(j => j.id === jobId)); });
 ipcMain.handle('history-thumb', async (_e, jobId) => { await S.ready; return jobThumb((S.lastJobs || []).find(j => j.id === jobId)); });
 

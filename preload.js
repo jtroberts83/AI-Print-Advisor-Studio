@@ -200,6 +200,7 @@ contextBridge.exposeInMainWorld('advisor', {
   historyRate: (args) => ipcRenderer.invoke('history-rate', args),
   historyStop: (jobId) => ipcRenderer.invoke('history-stop', jobId),
   historyThumb: (jobId) => ipcRenderer.invoke('history-thumb', jobId),
+  historyMedia: () => ipcRenderer.invoke('history-media'),
   historyPrintRest: (args) => ipcRenderer.invoke('history-print-rest', args),
   showInFolder: (p) => ipcRenderer.invoke('show-in-folder', p),
   sceneMyPhotos: () => ipcRenderer.invoke('scene-my-photos'),
