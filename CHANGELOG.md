@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.78.0
+- **A cleaner Print history**: each print is now a card with the slicer's picture of the model, a bold name, a colored
+  status bar and badge, its print time and the filament colors and weight it used. Prints are grouped under **Today**,
+  **Yesterday** and the date, with headers that stay at the top as you scroll.
+- **Click a print to open it**: the full details (start and finish, print time against the slicer's estimate, each
+  filament and its weight, layers, height, slicer, file) and the rating, note, Troubleshoot, Certificate and
+  stop-layer tools. Closed cards stay short, so the list is easy to scan.
+- **Click the picture to see it big**, with the same details.
+- **Filter by printer**, next to the status filter, and a **summary strip** for the prints shown: how many, the share
+  that succeeded (with a bar of completed, cancelled and failed), hours of printing and filament used.
+- Tags on each card show your rating, where a cancelled print stopped, a saved diagnosis, and prints made with the
+  app's settings.
+
 ## 2.77.2
 - **Export for Bambu Lab printers shows its progress and its problems**: a progress bar with each step (converting,
   fitting on the plate, saving, a test slice), and errors in red. Before, a model with no room for its purge tower

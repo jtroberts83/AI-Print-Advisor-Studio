@@ -225,9 +225,10 @@
           <select id="historyStatus" aria-label="Show prints by status">
             <option value="">All prints</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option><option value="failed">Failed</option><option value="printing">Printing now</option>
           </select>
+          <select id="historyPrinter" aria-label="Show prints from one printer"><option value="">All printers</option></select>
           <input type="search" id="historySearch" placeholder="Search by name…" aria-label="Search prints by name">
-          <span class="hint" id="historyCount"></span>
         </div>
+        <div class="hist-sum" id="historySum" hidden data-no-gloss></div>
         <div id="historyBody"></div>
       </div>
     </aside>
@@ -512,6 +513,18 @@
     <form method="dialog"><button class="btn ghost close" aria-label="Close">Close</button></form>
     <img id="lightboxImg" alt="">
     <p id="lightboxLabel"></p>
+  </dialog>
+
+  <dialog id="histPicDialog" class="histpic" aria-labelledby="hpTitle">
+    <form method="dialog"><button class="btn ghost close" aria-label="Close">Close</button></form>
+    <div class="hp-body">
+      <div class="hp-pic" id="hpPic"></div>
+      <div class="hp-info">
+        <h2 id="hpTitle"></h2>
+        <div id="hpStatus" data-no-gloss></div>
+        <div id="hpDetails" data-no-gloss></div>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="sendDialog" class="send">

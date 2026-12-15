@@ -370,9 +370,13 @@ The gaps are ranked by **how much of the missing color range** each one would fi
 
 ## 12. Your print history: stats, reports and certificates
 
-The **Print history** tab (on the right of the main window) lists the prints from your printers (add them in Settings). Rate each one **Good**, **Had issues** or **Failed** so future recommendations learn from it. The dropdown above the list shows only **Completed**, **Cancelled**, **Failed** or **Printing now** prints, and the search box finds prints by name (for example “deer”); the count beside it says how many match.
+The **Print history** tab (on the right of the main window) lists the prints from your printers (add them in Settings), grouped by day (**Today**, **Yesterday**, then the date, with each day's prints and print time). Each print is a card with the slicer's picture of it, its name, a colored status (green **Completed**, amber **Cancelled**, red **Failed**, teal **Printing**), the print time, the filament colors it used and how much, the printer and the time it started. Small tags show your rating, where a cancelled print stopped, a saved troubleshooter diagnosis, and **✨ Advisor** when it was printed with this app's settings.
 
-<img src="images/12-print-history.jpg" alt="The Print history tab with Stats, Report and Certificate buttons" width="480">
+Click a card to open it: the full details (start and finish, print time against the slicer's estimate, each filament and its weight, layers, height, slicer and file name), where it stopped, and the buttons to rate it **Good**, **Had issues** or **Failed** (so future recommendations learn from it), **🔧 Troubleshoot…** and **🏅 Certificate…**. Click the picture to see it big, with the same details. Pictures are read from the printer as you scroll and kept on your PC; a print whose G-code was deleted from the printer has no picture.
+
+Above the list, the dropdowns show only **Completed**, **Cancelled**, **Failed** or **Printing now** prints, or one printer's prints, and the search box finds prints by name (for example “deer”). The strip under them sums up the prints shown: how many, the share that succeeded (with a bar of completed, cancelled and failed), the hours of printing and the filament used.
+
+<img src="images/12-print-history.jpg" alt="The Print history tab: filters, a summary strip, and print cards grouped by day" width="480">
 
 ### Print stats
 

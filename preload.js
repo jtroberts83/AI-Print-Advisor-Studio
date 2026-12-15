@@ -199,6 +199,7 @@ contextBridge.exposeInMainWorld('advisor', {
   onOrcaFileChanged: (cb) => ipcRenderer.on('orca-file-changed', (_e, p) => cb(p)),
   historyRate: (args) => ipcRenderer.invoke('history-rate', args),
   historyStop: (jobId) => ipcRenderer.invoke('history-stop', jobId),
+  historyThumb: (jobId) => ipcRenderer.invoke('history-thumb', jobId),
   historyPrintRest: (args) => ipcRenderer.invoke('history-print-rest', args),
   showInFolder: (p) => ipcRenderer.invoke('show-in-folder', p),
   sceneMyPhotos: () => ipcRenderer.invoke('scene-my-photos'),

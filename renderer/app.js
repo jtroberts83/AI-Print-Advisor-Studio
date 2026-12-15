@@ -2615,19 +2615,144 @@ function renderCompare() {
 $('historyRefresh').onclick = () => loadHistory();
 if (api.reportOpen) $('historyReport').onclick = () => api.reportOpen(); else $('historyReport').hidden = true;   // not in the guided tour
 if (api.statsOpen) $('historyStats').onclick = () => api.statsOpen(); else $('historyStats').hidden = true;
-// status filter and name search: they only hide rows, so ratings and notes typed in a row stay put
+// status, printer and name filters: they only hide cards, so ratings and notes typed in a card stay put
 const histStatus = (s) => (s === 'completed' || s === 'cancelled' ? s : s === 'in_progress' ? 'printing' : 'failed');
+const HIST_ST = { completed: ['✓', 'Completed'], cancelled: ['■', 'Cancelled'], printing: ['●', 'Printing'], failed: ['✕', 'Failed'] };
+const histStPill = (j) => { const k = histStatus(j.status), [i, t] = HIST_ST[k]; return `<span class="st ${k}" title="${esc(j.status)}"><span aria-hidden="true">${i}</span> ${t}</span>`; };
+// the name without ".gcode" and Orca's "_plate_2", which becomes its own chip
+const histName = (f) => { const b = String(f || '').split('/').pop().replace(/\.gcode$/i, ''); const m = /^(.*?)_plate_(\d+)$/i.exec(b); return m ? { name: m[1] || b, plate: +m[2] } : { name: b, plate: null }; };
+// filament a print really used (the printer's measured length), in grams by the slicer's own weight per mm (as Stats does)
+function histGrams(j) {
+  const mm = j.filamentMm || 0; if (!mm) return 0;
+  const planMm = (j.filaments || []).reduce((t, f) => t + (f.mm || 0), 0), planG = Number(j.grams) || 0;
+  const g = planMm > 0 && planG > 0 ? (planG * mm) / planMm : (mm / 1000) * 2.98;
+  return planG > 0 ? Math.min(g, planG) : g;   // never more than the slicer planned
+}
+const gText = (g) => (g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : g >= 100 ? `${Math.round(g)} g` : `${g.toFixed(1)} g`);
+const histDay = (iso) => { if (!iso) return 'unknown'; const d = new Date(iso); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+function histDayLabel(iso) {
+  if (!iso) return 'Date unknown';
+  const d = new Date(iso), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: diff < 7 ? 'long' : 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+}
+const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');
+const swatches = (j) => (j.filaments || []).filter(f => f.color).map(f => `<span class="dot" style="background:${esc(f.color)}" title="${esc([f.type, f.name && f.name !== f.type ? f.name : ''].filter(Boolean).join(' · '))}${f.grams ? ` · ${gText(f.grams)} planned` : ''}"></span>`).join('');
+// the full facts of a print, for the open card and the big picture
+function histDetails(j) {
+  const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : '');
+  const est = j.estimatedSeconds, act = j.printSeconds;
+  const time = act ? `${hm(act)}${est && histStatus(j.status) === 'completed' ? ` <span class="muted">(slicer said ${hm(est)}${Math.abs(act - est) > 60 ? `, ${act > est ? `${hm(act - est)} longer` : `${hm(est - act)} quicker`}` : ''})</span>` : est ? ` <span class="muted">of ${hm(est)} planned</span>` : ''}` : est ? `${hm(est)} planned` : '';
+  const used = histGrams(j), planned = Number(j.grams) || 0;
+  const fil = (j.filaments || []).length
+    ? `<ul class="fil">${j.filaments.map(f => `<li><span class="dot" style="background:${esc(f.color || 'transparent')}"></span><span class="t">${esc(f.type || 'Filament')}</span><span class="nm" title="${esc(f.name || '')}">${f.name && f.name !== f.type ? esc(f.name.replace(/\s*@.*$/, '')) : ''}</span><span class="g">${f.grams ? gText(f.grams) : ''}</span></li>`).join('')}</ul>`
+    : esc(j.filamentType || '');
+  const usedLine = used ? `${gText(used)} used${planned && histStatus(j.status) !== 'completed' ? ` of ${gText(planned)} planned` : ''}` : '';
+  return `<dl class="hist-dl" data-no-gloss>
+    ${row('Started', j.start ? esc(new Date(j.start).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })) : '')}
+    ${row('Finished', j.end ? esc(new Date(j.end).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })) : '')}
+    ${row('Print time', time)}
+    ${row('Filament', usedLine ? `${usedLine}${fil ? `<br>${fil}` : ''}` : fil)}
+    ${row('Layers', [j.layers ? `${j.layers} layers` : '', j.layerHeight ? `${j.layerHeight} mm each` : ''].filter(Boolean).join(', '))}
+    ${row('Height', j.objectHeight ? `${Math.round(j.objectHeight * 10) / 10} mm` : '')}
+    ${row('Printer', esc(j.printer))}
+    ${row('Slicer', esc(j.slicer || ''))}
+    ${row('File', `<span class="fn">${esc(j.filename)}</span>`)}
+    ${j.run ? row('Settings', '<span class="adv">✨ Printed with this app’s recommended settings</span>') : ''}
+  </dl>`;
+}
+const RATE_PILL = { good: ['👍', 'Rated good'], issues: ['⚠', 'Rated: had issues'], failed: ['✕', 'Rated failed'] };
+function histPills(j) {
+  const p = [];
+  if (j.rating) { const [i, t] = RATE_PILL[j.rating.rating] || ['', j.rating.rating]; p.push(`<span class="pill rate-${esc(j.rating.rating)}" title="Your rating${j.rating.note ? `: ${esc(j.rating.note)}` : ''}">${i} ${t}</span>`); }
+  if (j.stop && j.stop.layer) p.push(`<span class="pill stopat" title="Where it stopped">Stopped at layer ${j.stop.layer}${j.stop.total ? `/${j.stop.total}` : ''}</span>`);
+  if (j.diagnoses && j.diagnoses[0]) p.push('<span class="pill diag" title="The troubleshooter’s diagnosis is saved with this print">🔧 Diagnosed</span>');
+  if (j.run) p.push('<span class="pill adv" title="Printed with settings recommended by this app">✨ Advisor</span>');
+  return p.join('');
+}
+// thumbnails: read only as cards scroll into view, a few at a time, kept for the session
+const HT = { cache: new Map(), queue: [], busy: 0, io: null };
+function thumbInto(el, url) {
+  el.classList.toggle('has', !!url);
+  el.innerHTML = url ? `<img src="${url}" alt="">` : '<span class="ph" aria-hidden="true"></span>';
+}
+function pumpThumbs() {
+  while (HT.busy < 3 && HT.queue.length) {
+    const { el, j } = HT.queue.shift();
+    if (HT.cache.has(j.id)) { thumbInto(el, HT.cache.get(j.id)); continue; }
+    HT.busy++;
+    api.historyThumb(j.id).catch(() => null).then((url) => { HT.cache.set(j.id, url || null); if (el.isConnected) thumbInto(el, url); el.classList.remove('loading'); })
+      .finally(() => { HT.busy--; pumpThumbs(); });
+  }
+}
+function watchThumbs(h) {
+  if (HT.io) HT.io.disconnect();
+  HT.queue = [];
+  const els = [...$('historyBody').querySelectorAll('.job-thumb')];
+  if (!api.historyThumb) { els.forEach(el => thumbInto(el, null)); return; }
+  HT.io = new IntersectionObserver((ents) => {
+    for (const e of ents) {
+      if (!e.isIntersecting) continue;
+      HT.io.unobserve(e.target);
+      const j = h.jobs[Number(e.target.closest('.job').dataset.i)];
+      if (!j.thumb) { thumbInto(e.target, null); continue; }
+      if (HT.cache.has(j.id)) { thumbInto(e.target, HT.cache.get(j.id)); continue; }
+      e.target.classList.add('loading'); HT.queue.push({ el: e.target, j });
+    }
+    pumpThumbs();
+  }, { root: $('tab-history'), rootMargin: '300px 0px' });
+  els.forEach(el => HT.io.observe(el));
+}
+async function openHistPic(j) {
+  const { name } = histName(j.filename);
+  $('hpTitle').textContent = name;
+  $('hpStatus').innerHTML = `${histStPill(j)}<span class="pills">${histPills(j)}</span>`;
+  $('hpDetails').innerHTML = histDetails(j);
+  const pic = $('hpPic');
+  const show = (url) => { pic.innerHTML = url ? `<img src="${url}" alt="The slicer’s picture of ${esc(name)}">` : `<div class="none"><span class="ph" aria-hidden="true"></span><p>${j.thumb ? 'The printer no longer has this print’s picture (its G-code was deleted).' : 'This print has no picture: the slicer didn’t add one to the G-code.'}</p></div>`; };
+  if (HT.cache.has(j.id) || !j.thumb || !api.historyThumb) show(HT.cache.get(j.id) || null);
+  else { pic.innerHTML = '<div class="none"><p>Loading the picture…</p></div>'; api.historyThumb(j.id).catch(() => null).then((u) => { HT.cache.set(j.id, u || null); show(u); }); }
+  $('histPicDialog').showModal();
+}
+const HF = { open: new Set() };   // cards left open, kept across Refresh
 function filterHistory() {
-  const st = $('historyStatus').value, q = $('historySearch').value.trim().toLowerCase();
-  const rows = [...$('historyBody').querySelectorAll('.job')];
-  let shown = 0;
-  for (const el of rows) { const ok = (!st || el.dataset.st === st) && (!q || el.dataset.name.includes(q)); el.hidden = !ok; if (ok) shown++; }
-  $('historyCount').textContent = rows.length ? (shown === rows.length ? `${rows.length} prints` : `${shown} of ${rows.length} prints`) : '';
-  let none = $('historyBody').querySelector('.hist-none');
-  if (rows.length && !shown) { if (!none) { none = document.createElement('p'); none.className = 'hint hist-none'; $('historyBody').append(none); } none.textContent = 'No prints match. Change the status or the search.'; }
+  const st = $('historyStatus').value, pr = $('historyPrinter').value, q = $('historySearch').value.trim().toLowerCase();
+  const h = state.history, body = $('historyBody');
+  const rows = [...body.querySelectorAll('.job')], shown = [];
+  for (const el of rows) { const ok = (!st || el.dataset.st === st) && (!pr || el.dataset.printer === pr) && (!q || el.dataset.name.includes(q)); el.hidden = !ok; if (ok) shown.push(h.jobs[Number(el.dataset.i)]); }
+  for (const g of body.querySelectorAll('.hist-day')) {
+    const vis = [...g.querySelectorAll('.job')].filter(el => !el.hidden).map(el => h.jobs[Number(el.dataset.i)]);
+    g.hidden = !vis.length;
+    const s = vis.reduce((t, j) => t + (j.printSeconds || 0), 0);
+    g.querySelector('.hd-n').textContent = vis.length ? `${vis.length} print${vis.length === 1 ? '' : 's'}${s ? ` · ${hm(s)}` : ''}` : '';
+  }
+  let none = body.querySelector('.hist-none');
+  if (rows.length && !shown.length) { if (!none) { none = document.createElement('p'); none.className = 'hint hist-none'; body.append(none); } none.textContent = 'No prints match. Change the status, printer or search.'; }
   else if (none) none.remove();
+  histSummary(shown, rows.length);
+}
+// the strip above the list: for the prints shown
+function histSummary(jobs, all) {
+  const el = $('historySum');
+  el.hidden = !all;
+  if (!all) return;
+  const n = { completed: 0, cancelled: 0, failed: 0, printing: 0 };
+  let secs = 0, grams = 0;
+  for (const j of jobs) { n[histStatus(j.status)]++; secs += j.printSeconds || 0; grams += histGrams(j); }
+  const done = n.completed + n.cancelled + n.failed, rate = done ? Math.round((100 * n.completed) / done) : null;
+  const seg = (k, label) => (n[k] ? `<span class="seg ${k}" style="flex:${n[k]}" title="${n[k]} ${label}"></span>` : '');
+  el.innerHTML = `
+    <div class="hs"><b>${jobs.length}</b><span>${jobs.length === all ? `print${jobs.length === 1 ? '' : 's'}` : `of ${all} prints`}</span></div>
+    <div class="hs"><b>${rate == null ? '—' : `${rate}%`}</b><span>succeeded</span></div>
+    <div class="hs"><b>${!secs ? '—' : secs >= 100 * 3600 ? `${Math.round(secs / 3600).toLocaleString()} h` : hm(secs)}</b><span>printing</span></div>
+    <div class="hs"><b>${grams ? gText(grams) : '—'}</b><span>filament</span></div>
+    ${done ? `<div class="hs-bar" role="img" aria-label="${n.completed} completed, ${n.cancelled} cancelled, ${n.failed} failed">${seg('completed', 'completed')}${seg('cancelled', 'cancelled')}${seg('failed', 'failed')}</div>
+    <div class="hs-key"><span class="k completed">✓ ${n.completed} completed</span><span class="k cancelled">■ ${n.cancelled} cancelled</span><span class="k failed">✕ ${n.failed} failed</span>${n.printing ? `<span class="k printing">● ${n.printing} printing</span>` : ''}</div>` : ''}`;
 }
 $('historyStatus').onchange = filterHistory;
+$('historyPrinter').onchange = filterHistory;
 $('historySearch').oninput = filterHistory;
 // where a cancelled or failed print stopped: the layer, and the height to cut the model at to print the rest
 const STOPPED = new Set(['cancelled', 'error', 'klippy_shutdown', 'klippy_disconnect', 'interrupted', 'server_exit']);
@@ -2656,6 +2781,7 @@ async function findStops(h, gen) {   // one at a time (each reads a G-code from 
     try { j.stop = await api.historyStop(j.id); } catch (e) { j.stop = { error: cleanErr(e) }; }
     if (gen !== stopGen) return;
     el.innerHTML = stopHtml(j.stop); wireStop(el, h);
+    const pills = el.closest('.job').querySelector('.job-head .pills'); if (pills) pills.innerHTML = histPills(j);
   }
 }
 function wireStop(el, h) {
@@ -2674,37 +2800,80 @@ function wireStop(el, h) {
 }
 async function loadHistory() {
   stopGen++;
-  $('historyFilter').hidden = true;
+  $('historyFilter').hidden = true; $('historySum').hidden = true;
   $('historyBody').innerHTML = '<p class="progress-line">Reading print history…</p>';
   try {
     const h = await withBusy('history', 'Reading print history from your printers…', () => api.historyList());
     state.history = h;
     if (!h.configured) { $('historyBody').innerHTML = `<p>Add your printers’ addresses in <button class="link" id="histSettings">Settings</button> to see their print history here.</p>`; $('histSettings').onclick = openSettings; return; }
     const err = h.errors.length ? `<p class="error">${h.errors.map(esc).join('<br>')}</p>` : '';
-    if (!h.jobs.length) { $('historyBody').innerHTML = err + '<p class="hint">No prints yet.</p>'; return; }
-    $('historyBody').innerHTML = err + h.jobs.map((j, i) => `
-      <div class="job" data-i="${i}" data-st="${histStatus(j.status)}" data-name="${esc(String(j.filename || '').toLowerCase())}">
-        <span class="f">${esc(j.filename)}</span><span class="st ${esc(j.status)}">${esc(j.status)}</span>
-        <span class="m">${esc(j.printer)}, ${j.start ? new Date(j.start).toLocaleString() : ''}, ${hm(j.printSeconds)}${j.filamentType ? `, ${esc(j.filamentType)}` : ''}${j.layerHeight ? `, ${j.layerHeight} mm layers` : ''}${j.run ? ' <span class="adv">· advisor settings</span>' : ''}</span>
-        <div class="rate">
-          ${['good', 'issues', 'failed'].map(r => `<button class="btn" data-r="${r}" aria-pressed="${j.rating?.rating === r}">${{ good: 'Good', issues: 'Had issues', failed: 'Failed' }[r]}</button>`).join('')}
-          <input type="text" placeholder="What happened? (optional)" value="${esc(j.rating?.note || '')}" aria-label="Note for ${esc(j.filename)}">
-          ${j.status === 'completed' && api.reportOpen ? `<button class="btn cert-btn" data-certjob="${i}" title="A printable certificate for this print, like a birth certificate, to give with the model">🏅 Certificate…</button>` : ''}
-          <button class="btn ts-btn" data-ts="${i}">Troubleshoot…</button>
+    if (!h.jobs.length) { $('historyBody').innerHTML = err + '<p class="hint">No prints yet.</p>'; $('historySum').hidden = true; return; }
+    // the printer filter: the printers in this list (the choice is kept if that printer is still there)
+    const prSel = $('historyPrinter'), prWas = prSel.value, printers = [...new Set(h.jobs.map(j => j.printer))];
+    prSel.innerHTML = '<option value="">All printers</option>' + printers.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+    prSel.value = printers.includes(prWas) ? prWas : '';
+    prSel.hidden = printers.length < 2;
+    const card = (j, i) => {
+      const k = histStatus(j.status), { name, plate } = histName(j.filename), used = histGrams(j), open = HF.open.has(j.id);
+      const time = k === 'printing' ? `started ${timeOf(j.start)}` : `${hm(j.printSeconds)}`;
+      return `
+      <article class="job st-${k}${open ? ' open' : ''}" data-i="${i}" data-st="${k}" data-printer="${esc(j.printer)}" data-name="${esc(String(j.filename || '').toLowerCase())}">
+        <div class="job-top" data-no-gloss>
+          <button type="button" class="job-thumb" title="See the picture bigger, with all the details" aria-label="Picture and details of ${esc(name)}"></button>
+          <button type="button" class="job-head" aria-expanded="${open}" aria-controls="jobx${i}" title="${esc(j.filename)}">
+            <span class="job-title"><span class="f">${esc(name)}</span>${histStPill(j)}</span>
+            <span class="job-meta">
+              ${plate ? `<span class="chip">Plate ${plate}</span>` : ''}
+              <span class="mi" title="${k === 'printing' ? 'Started' : 'Print time'}">⏱ ${esc(time)}</span>
+              ${used ? `<span class="mi" title="Filament used">${swatches(j)} ${gText(used)}</span>` : j.filaments && j.filaments.length ? `<span class="mi">${swatches(j)}</span>` : ''}
+            </span>
+            <span class="job-sub"><span class="pr">${esc(j.printer)}</span>${k !== 'printing' && j.start ? `<span class="at">${esc(timeOf(j.start))}</span>` : ''}</span>
+            <span class="pills">${histPills(j)}</span>
+            <span class="chev" aria-hidden="true"></span>
+          </button>
         </div>
-        ${STOPPED.has(j.status) && api.historyStop ? `<div class="stop">${stopHtml(j.stop)}</div>` : ''}
-        ${j.diagnoses && j.diagnoses[0] ? `<div class="diag">Diagnosis ${new Date(j.diagnoses[0].at).toLocaleDateString()}: ${esc(j.diagnoses[0].summary)}</div>` : ''}
-      </div>`).join('');
+        <div class="job-x" id="jobx${i}"${open ? '' : ' hidden'}>
+          ${histDetails(j)}
+          ${STOPPED.has(j.status) && api.historyStop ? `<div class="stop">${stopHtml(j.stop)}</div>` : ''}
+          ${j.diagnoses && j.diagnoses[0] ? `<div class="diag"><b>Diagnosis ${new Date(j.diagnoses[0].at).toLocaleDateString()}:</b> ${esc(j.diagnoses[0].summary)}</div>` : ''}
+          <div class="rate">
+            <span class="rl">How did it turn out?</span>
+            ${['good', 'issues', 'failed'].map(r => `<button class="btn r-${r}" data-r="${r}" aria-pressed="${j.rating?.rating === r}">${{ good: '👍 Good', issues: '⚠ Had issues', failed: '✕ Failed' }[r]}</button>`).join('')}
+            <input type="text" placeholder="What happened? (optional)" value="${esc(j.rating?.note || '')}" aria-label="Note for ${esc(j.filename)}">
+          </div>
+          <div class="acts">
+            ${j.status === 'completed' && api.reportOpen ? `<button class="btn cert-btn" data-certjob="${i}" title="A printable certificate for this print, like a birth certificate, to give with the model">🏅 Certificate…</button>` : ''}
+            <button class="btn ts-btn" data-ts="${i}">🔧 Troubleshoot…</button>
+          </div>
+        </div>
+      </article>`;
+    };
+    // grouped by day, newest first (the list comes sorted by start)
+    const days = [];
+    h.jobs.forEach((j, i) => { const d = histDay(j.start); if (!days.length || days[days.length - 1].d !== d) days.push({ d, start: j.start, items: [] }); days[days.length - 1].items.push([j, i]); });
+    $('historyBody').innerHTML = err + days.map(g => `
+      <section class="hist-day">
+        <h3 class="hd" data-no-gloss><span>${esc(histDayLabel(g.start))}</span><span class="hd-n"></span></h3>
+        ${g.items.map(([j, i]) => card(j, i)).join('')}
+      </section>`).join('');
     $('historyBody').querySelectorAll('.job').forEach(el => {
       const j = h.jobs[Number(el.dataset.i)];
-      const note = el.querySelector('input');
-      const save = async (rating) => { await api.historyRate({ jobId: j.id, rating, note: note.value.trim() }); j.rating = rating ? { rating, note: note.value.trim() } : null; el.querySelectorAll('[data-r]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === rating))); };
+      const head = el.querySelector('.job-head'), x = el.querySelector('.job-x');
+      head.onclick = () => { const on = x.hidden; x.hidden = !on; el.classList.toggle('open', on); head.setAttribute('aria-expanded', String(on)); if (on) HF.open.add(j.id); else HF.open.delete(j.id); };
+      el.querySelector('.job-thumb').onclick = () => openHistPic(j);
+      const note = el.querySelector('.rate input');
+      const save = async (rating) => {
+        await api.historyRate({ jobId: j.id, rating, note: note.value.trim() }); j.rating = rating ? { rating, note: note.value.trim() } : null;
+        el.querySelectorAll('[data-r]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === rating)));
+        el.querySelector('.job-head .pills').innerHTML = histPills(j);
+      };
       el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => save(j.rating?.rating === b.dataset.r ? null : b.dataset.r));
       note.onchange = () => { if (j.rating) save(j.rating.rating); else toast('Pick Good, Had issues or Failed to save the note.', 3500); };
       el.querySelector('[data-ts]').onclick = () => openTroubleshooter(j);
       const cb = el.querySelector('[data-certjob]'); if (cb) cb.onclick = () => api.reportOpen(j.id);
     });
     $('historyBody').querySelectorAll('.job .stop').forEach((el) => wireStop(el, h));
+    watchThumbs(h);
     $('historyFilter').hidden = false; filterHistory();
     if (api.historyStop) findStops(h, stopGen);
   } catch (e) { $('historyBody').innerHTML = `<p class="error">${esc(cleanErr(e))}</p>`; }
@@ -3581,7 +3750,7 @@ const DEMO_STEPS = [
   { id: 'finish', title: 'Save it or print it', text: '“Save as 3MF” keeps the model with these settings and “Send to printer…” prints it on your printer. In the tour they explain instead. Try “Send to printer…” to see the printer picker.', target: () => $('useButtons') || $('saveBtn') },
   { id: 'remix', title: 'Color remix', text: 'Click “Color remix…”: Identify parts with AI, Confirm parts, then Generate. Each scheme uses filament from your library. Apply “Deep Space Cruiser” to repaint the rocket.', target: () => $('remixBtn'), until: 'remixed' },
   { id: 'filament', title: 'Your filament library', text: 'Click “Filament” at the top right: the library Color remix picks from, with photos, spools, locations and print settings. This is a sample library. After the tour, the first time you open Filament you can keep exploring it or start your own.', target: () => $('filamentBtn'), until: 'filament' },
-  { id: 'history', title: 'When a print fails', text: 'Click “Back to model”, open “Print history” and click “Troubleshoot…” on the cancelled “Demo Rocket” print, then run it. The AI explains what went wrong and what to change.', target: () => document.querySelector('[data-tab=history]'), until: 'troubleshot' },
+  { id: 'history', title: 'When a print fails', text: 'Click “Back to model”, open “Print history”, click the cancelled “Demo Rocket” print to open it, click “Troubleshoot…”, then run it. The AI explains what went wrong and what to change.', target: () => document.querySelector('[data-tab=history]'), until: 'troubleshot' },
   { id: 'makerworld', title: 'MakerWorld files on a U1 (optional)', text: 'Using a Snapmaker U1 or another non-Bambu printer? Click Open 3MF and choose “Demo Rocket (MakerWorld version)” to see the app convert a Bambu Lab file. Bambu Lab owners open MakerWorld files as they are.', target: () => $('openBtn') },
   { id: 'limits', title: 'What no app can control', text: 'Settings are only part of a good print. Damp filament, a cold or drafty room and temperature swings, the type and brand of filament, and a dirty bed or a printer that needs calibrating can still spoil a print, however good the settings. AI can also make mistakes, especially with little to go on, so tell it what the part is for and read the changes. “Good to know” under every set of recommendations lists what to look after, and the Glossary window has printable cheat sheets (a 1-page sheet and a booklet) to keep next to your printer.', target: () => $('glossaryBtn') },
   { id: 'settings', title: 'Settings: where you set things up', text: 'Everything you set up lives in Settings, the gear at the top right: your AI key, your printers, Snapmaker Orca and your experience level. Click the gear.', target: () => $('settingsBtn'), until: 'settings' },
@@ -3646,7 +3815,9 @@ const NEXT_CLICK = {
     if (filamentOpen()) return [$('filamentBtn'), '“Back to model”'];
     if (openDlg('tsDialog')) return [$('tsRun'), '“Troubleshoot with Claude”'];
     if (!tabOn('history')) return [document.querySelector('[data-tab=history]'), '“Print history”'];
-    const b = document.querySelector('#tab-history [data-ts]'); return b ? [b, '“Troubleshoot…”'] : null;
+    const b = document.querySelector('#tab-history .job.open [data-ts]'); if (b) return [b, '“Troubleshoot…”'];
+    const c = document.querySelector('#tab-history .job[data-st=cancelled]:not([hidden])') || document.querySelector('#tab-history .job:not([hidden])');
+    return c ? [c.querySelector('.job-head'), 'the cancelled print, to open it'] : null;
   },
 };
 const GUIDE = { i: 0, on: false };

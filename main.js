@@ -3443,6 +3443,7 @@ ipcMain.handle('history-list', async () => { await S.ready;
   if (!printers.some(p => p.url)) return { configured: false, jobs: [], errors: [] };
   const { jobs, errors } = FAKE_PRINTER ? { jobs: JSON.parse(await fs.readFile(path.join(FAKE_PRINTER, 'jobs.json'), 'utf8')), errors: [] } : await fetchJobs(printers);
   S.lastJobs = S.printLog.decorate(jobs);
+  thumbMiss.clear();
   return { configured: true, jobs: S.lastJobs, errors };
 });
 // Where a cancelled or failed print stopped (the layer and its height), so the rest can be cut off and printed:
@@ -3622,17 +3623,23 @@ async function readTail(file, n) {
   try { const { size } = await h.stat(); const len = Math.min(size, n); const buf = Buffer.alloc(len); await h.read(buf, 0, len, size - len); return buf.toString('utf8'); }
   finally { await h.close(); }
 }
-ipcMain.handle('report-thumb', async (_e, jobId) => { await S.ready;
-  const job = (S.reportJobs || []).find(j => j.id === jobId);
+// The slicer's picture of a print (read-only GET from the printer), kept on disk once read. A picture that
+// couldn't be read (the G-code was deleted from the printer) isn't asked for again until the list is refreshed.
+const thumbMiss = new Set();
+async function jobThumb(job) {
   if (!job || !job.thumb || FAKE_PRINTER) return null;
-  const file = path.join(reportCacheDir(), reportKey(job) + '.png');
+  const key = reportKey(job), file = path.join(reportCacheDir(), key + '.png');
   try { return `data:image/png;base64,${(await fs.readFile(file)).toString('base64')}`; } catch {}
+  if (thumbMiss.has(key)) return null;
   const pconf = (await getPrinters()).find(p => p.name === job.printer);
   if (!pconf) return null;
   const url = await PR.thumbnail(pconf, job).catch(() => null);
   if (url) { await fs.mkdir(reportCacheDir(), { recursive: true }); await fs.writeFile(file, Buffer.from(url.split(',')[1], 'base64')).catch(() => {}); }
+  else thumbMiss.add(key);
   return url;
-});
+}
+ipcMain.handle('report-thumb', async (_e, jobId) => { await S.ready; return jobThumb((S.reportJobs || []).find(j => j.id === jobId)); });
+ipcMain.handle('history-thumb', async (_e, jobId) => { await S.ready; return jobThumb((S.lastJobs || []).find(j => j.id === jobId)); });
 
 // ---------- certificates (Print report → 🏅 Certificate): a printable "birth certificate" for one print ----------
 // Kept per print in the app's data folder: the text typed (name, to, from, message, template) and the chosen photo.

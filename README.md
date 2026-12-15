@@ -145,7 +145,7 @@ A bar on the main screen shows each printer's progress and end time. The **Print
 | **Saving and printing** | Save as 3MF (opens in Snapmaker Orca), **Send to printer** with filament mapping and a preview of the sliced print, Save G-code, batch-convert a folder. Every send is checked so a print can never leave the bed. |
 | **MakerWorld and Bambu Lab** | Converts Bambu Lab files for the U1, keeping the creator's tuning **and editable text labels**. Exports Bambu Studio projects of your U1 models to share on MakerWorld. |
 | **Multi-object files** | Different settings for different objects in one 3MF; **Analyze all objects** gets advice for each. |
-| **Print history** | Rate prints so advice learns from them. Cancelled and failed prints show where they stopped, and **✂ Print the rest…** makes a 3MF of just the unprinted part. |
+| **Print history** | Every print as a card with its picture, status, time and filament, grouped by day. Rate prints so advice learns from them. Cancelled and failed prints show where they stopped, and **✂ Print the rest…** makes a 3MF of just the unprinted part. |
 | **Spool tags (NFC)** | Tap Bambu Lab, Snapmaker, Creality, QIDI, Anycubic or ELEGOO spools on a USB reader or an Arduino + PN532 to open or add them; write your own filament to blank stickers. |
 | **On your phone** | Pair once with a QR code; your filament library and the Print Monitor open in the phone's browser on your home Wi-Fi. |
 | **Amazon orders** | Reads your filament orders (you sign in yourself, read-only) and adds the spools; a daily check marks deliveries as in stock. |
