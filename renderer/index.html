@@ -542,7 +542,7 @@
   </dialog>
 
   <dialog id="sendDialog" class="send">
-    <div class="sd-head"><h2>Send to printer</h2><button class="btn ghost" id="sdClose" aria-label="Close">Close</button></div>
+    <div class="sd-head"><h2 id="sdTitle">Send to printer</h2><button class="btn ghost" id="sdClose" aria-label="Close">Close</button></div>
     <section class="sd-row">
       <h3>Model information</h3>
       <div class="sd-model">
@@ -551,7 +551,7 @@
           <dt>Filename</dt><dd><input type="text" id="sdName" aria-label="File name on the printer"></dd>
           <dt>Estimated time</dt><dd id="sdTime">—</dd>
           <dt>Estimated materials</dt><dd id="sdGrams">—</dd>
-          <dt>Version</dt><dd id="sdVariant">—</dd>
+          <dt id="sdVariantLbl">Version</dt><dd id="sdVariant">—</dd>
         </dl>
       </div>
     </section>
@@ -590,6 +590,7 @@
         <label><input type="checkbox" id="sdLevel"> Auto leveling</label>
       </div>
     </section>
+    <p class="sd-again" id="sdAgainNote" hidden>🔁 This prints the same G-code as before. Before you click <b>Start print</b>: take the last print off the bed, and check that the toolheads above have the right filament loaded.</p>
     <div class="sd-foot">
       <div class="sd-progress"><div class="busy-track"><span id="sdFill"></span></div><span id="sdStatus"></span></div>
       <button class="btn primary" id="sdStart">Start print</button>

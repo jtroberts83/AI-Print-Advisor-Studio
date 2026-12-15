@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.80.0
+- **Print again** (Print history): every finished, cancelled or failed print has **🔁 Print again…**. It reads the
+  exact G-code from the printer the print ran on, checks it like a new print (fits the bed, heats the bed, no slicer
+  errors) and opens the Send dialog with a 3D preview of it. Pick that printer or **any other printer**, map the
+  filaments to toolheads, and click **Start print**. Nothing prints before that. On the same printer the file already
+  there is started again (no upload); on another printer it's uploaded first. If the G-code was deleted from the
+  printer, or replaced by a different file with the same name, you're told.
+- **Timelapses download before they play**: the whole video is copied from the printer first, with a progress bar, so
+  it plays smoothly (streaming it from the printer stuttered and froze). It's kept in a temp folder for the session
+  (watching it again is instant) and deleted when the app quits; **⬇ Save…** keeps a copy.
+- Timelapses now show in Print history even when the Print Monitor is off (the list is read from each printer).
+
 ## 2.79.0
 - **Each print's camera photo and timelapse in Print history**: prints the Print Monitor photographed show a
   **📷 Photo** tag, and prints the printer recorded a timelapse of show **🎬 Timelapse**. Open the print (or its big

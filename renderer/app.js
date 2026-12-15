@@ -2695,6 +2695,7 @@ function openMedia(kind, j) {
   if (kind === 'photo') {
     const p = m.photos[0];
     $('mdTitle').textContent = `${name}: final photo`;
+    MD.gen++; MD.key = null; $('mdFull').disabled = false; $('mdSave').classList.remove('disabled');
     stage.innerHTML = `<img src="${p.src}" alt="The printer camera’s photo of ${esc(name)}" title="Click for full screen">`;
     stage.querySelector('img').onclick = (e) => (document.fullscreenElement ? document.exitFullscreen() : e.target.requestFullscreen()).catch(() => {});
     $('mdSave').href = `${p.src}?download=1`;
@@ -2702,15 +2703,45 @@ function openMedia(kind, j) {
   } else {
     const v = m.videos[0];
     $('mdTitle').textContent = `${name}: timelapse`;
-    stage.innerHTML = `<video controls autoplay playsinline preload="metadata" src="${v.src}"${v.cover ? ` poster="${v.cover}"` : ''}></video>`;
-    $('mdSave').href = `${v.src}?download=1`;
-    $('mdInfo').textContent = `Recorded by ${j.printer}${v.modified ? `, ${whenText(v.modified)}` : ''}${v.size ? ` · ${mbText(v.size)}` : ''}. Played from the printer.`;
+    $('mdSave').removeAttribute('href'); $('mdFull').disabled = true; $('mdSave').classList.add('disabled');
+    $('mdInfo').textContent = `Recorded by ${j.printer}${v.modified ? `, ${whenText(v.modified)}` : ''}${v.size ? ` · ${mbText(v.size)}` : ''}.`;
+    // downloaded whole first (streaming from the printer stutters), into a temp folder emptied when the app quits
+    stage.innerHTML = `<div class="md-dl"${v.cover ? ` style="background-image:url(&quot;${esc(v.cover)}&quot;)"` : ''}><div class="md-dl-box">
+      <b>Downloading the timelapse from ${esc(j.printer)}…</b>
+      <div class="bx-track"><span class="bx-fill" data-tlfill style="width:0%"></span></div>
+      <span class="md-dl-n" data-tln>${v.size ? `0 of ${mbText(v.size)}` : 'Starting…'}</span></div></div>`;
+    MD.key = v.key; MD.file = null;
+    const gen = ++MD.gen;
+    api.timelapseLocal(v.key).then((r) => {
+      if (gen !== MD.gen || !$('mediaDialog').open) return;
+      MD.file = r.file;
+      stage.innerHTML = `<video controls autoplay playsinline preload="auto" src="${r.url}"${v.cover ? ` poster="${esc(v.cover)}"` : ''}></video>`;
+      $('mdFull').disabled = false; $('mdSave').classList.remove('disabled');
+      $('mdInfo').textContent = `Recorded by ${j.printer}${v.modified ? `, ${whenText(v.modified)}` : ''}${v.size ? ` · ${mbText(v.size)}` : ''}. Downloaded for this session; ⬇ Save… keeps a copy.`;
+    }, (e) => {
+      if (gen !== MD.gen) return;
+      stage.innerHTML = `<p class="md-err">${esc(cleanErr(e))}</p>`;
+    });
   }
   $('mediaDialog').showModal();
 }
+const MD = { key: null, file: null, gen: 0 };
+api.onTimelapseProgress && api.onTimelapseProgress((p) => {
+  if (p.key !== MD.key || MD.file) return;
+  const f = $('mdStage').querySelector('[data-tlfill]'), n = $('mdStage').querySelector('[data-tln]');
+  if (f) f.style.width = `${p.pct}%`;
+  if (n) n.textContent = `${mbText(p.got)} of ${mbText(p.total)} (${p.pct}%)`;
+});
+$('mdSave').addEventListener('click', async (e) => {
+  if ($('mdSave').getAttribute('href')) return;   // a photo: the link downloads it
+  e.preventDefault();
+  if (!MD.file) return;
+  try { const out = await api.timelapseSave({ key: MD.key, file: MD.file }); if (out) toast(`Saved ${out.split(/[\\/]/).pop()}.`, 5000); }
+  catch (err) { toast(cleanErr(err), 6000); }
+});
 $('mdFull').onclick = () => { const el = $('mdStage').querySelector('img,video'); if (el) el.requestFullscreen().catch(() => {}); };
 $('mdClose').onclick = () => $('mediaDialog').close();
-$('mediaDialog').addEventListener('close', () => { if (!$('mediaDialog').open) $('mdStage').innerHTML = ''; });   // stops the video (unless it was opened again)
+$('mediaDialog').addEventListener('close', () => { if (!$('mediaDialog').open) { $('mdStage').innerHTML = ''; MD.gen++; } });   // stops the video (unless it was opened again)
 async function loadHistMedia(h) {
   if (!api.historyMedia) return;
   const gen = ++HMx.gen;
@@ -2897,6 +2928,7 @@ async function loadHistory() {
           </div>
           <div class="acts">
             ${j.status === 'completed' && api.reportOpen ? `<button class="btn cert-btn" data-certjob="${i}" title="A printable certificate for this print, like a birth certificate, to give with the model">🏅 Certificate…</button>` : ''}
+            ${k !== 'printing' && api.reprintPrepare ? `<button class="btn" data-again title="Print the same G-code again: on ${esc(j.printer)}, or on another printer (it’s read from ${esc(j.printer)}, checked, and nothing prints until you click Start print)">🔁 Print again…</button>` : ''}
             <button class="btn ts-btn" data-ts="${i}">🔧 Troubleshoot…</button>
           </div>
         </div>
@@ -2925,6 +2957,7 @@ async function loadHistory() {
       note.onchange = () => { if (j.rating) save(j.rating.rating); else toast('Pick Good, Had issues or Failed to save the note.', 3500); };
       el.querySelector('[data-ts]').onclick = () => openTroubleshooter(j);
       const cb = el.querySelector('[data-certjob]'); if (cb) cb.onclick = () => api.reportOpen(j.id);
+      const ag = el.querySelector('[data-again]'); if (ag) ag.onclick = () => openReprint(j);
     });
     $('historyBody').querySelectorAll('.job .stop').forEach((el) => wireStop(el, h));
     watchThumbs(h);
@@ -3129,7 +3162,8 @@ function renderSendVerify(v) {
   const box = $('sdVerify');
   if (!v || v.error) { box.innerHTML = `<p class="error">Couldn’t read the settings back from the sliced print${v && v.error ? `: ${esc(v.error)}` : ''}.</p>`; return; }
   const bad = v.checks.filter(c => !c.ok);
-  const head = !v.checks.length ? '<p class="vsum">No settings changed: it prints with the model’s own settings.</p>'
+  const head = v.reprint ? '<p class="vsum">The exact G-code of the earlier print, read back from the printer it ran on: its settings are unchanged.</p>'
+    : !v.checks.length ? '<p class="vsum">No settings changed: it prints with the model’s own settings.</p>'
     : bad.length ? `<p class="vsum bad">⚠ ${bad.length} of ${v.checks.length} changed setting${v.checks.length === 1 ? '' : 's'} ${bad.length === 1 ? 'is' : 'are'} not in the sliced print. Check before printing.</p>`
       : `<p class="vsum ok">✓ All ${v.checks.length} changed setting${v.checks.length === 1 ? ' is' : 's are'} in the sliced print (read back from the file that will be sent).</p>`;
   const rows = v.checks.map(c => `<tr class="${c.ok ? 'ok' : 'bad'}"><td class="st">${c.ok ? '✓' : '⚠'}</td><td><b>${esc(c.label)}</b>${c.slot ? ` T${c.slot}` : ''}<br><small>${esc(c.where)}</small></td>
@@ -3156,7 +3190,7 @@ async function showSendPreview(job) {
   const view = $('sdPreview'), feats = $('sdPvFeats'), slider = $('sdPvLayer');
   feats.innerHTML = ''; $('sdPvLayerLbl').textContent = '—';
   let data;
-  try { data = await api.sendPreview(job.variantId); } catch (e) { view.querySelector('.sd-pv-wait')?.remove(); view.insertAdjacentHTML('beforeend', `<p class="hint sd-pv-wait">Couldn’t draw the preview: ${esc(cleanErr(e))}</p>`); return; }
+  try { data = job.reprintId ? await api.reprintPreview(job.reprintId) : await api.sendPreview(job.variantId); } catch (e) { view.querySelector('.sd-pv-wait')?.remove(); view.insertAdjacentHTML('beforeend', `<p class="hint sd-pv-wait">Couldn’t draw the preview: ${esc(cleanErr(e))}</p>`); return; }
   if (!data || SEND.job !== job) return;
   view.querySelector('.sd-pv-wait')?.remove();
   if (!SEND_PV) SEND_PV = new GcodePreview(view);
@@ -3177,7 +3211,8 @@ async function openSend(variantId) {
   { const d = variantDef(variantId); if (!(await fitConfirm([...d.changes, ...Object.values(d.objectChanges || {}).flat()]))) return; }
   if (!state.config.printers || !state.config.printers.length) { toast('Add your printers’ addresses in Settings first.', 5000); openSettings(); return; }
   const dlg = $('sendDialog');
-  SEND.job = null; SEND.map = {}; SEND.blocked = false;
+  SEND.job = null; SEND.map = {}; SEND.blocked = false; SEND.reprint = false; SEND.nozzle = null;
+  $('sdTitle').textContent = 'Send to printer'; $('sdVariantLbl').textContent = 'Version'; $('sdAgainNote').hidden = true;
   $('sdFilaments').innerHTML = ''; $('sdPrinters').innerHTML = '<p class="hint">Checking your printers…</p>'; $('sdFilNote').textContent = '';
   $('sdCautions').innerHTML = ''; $('sdCautions').classList.add('hidden');
   $('sdVerify').innerHTML = '<p class="hint">Slicing, then reading the settings back from the sliced print…</p>';
@@ -3219,13 +3254,56 @@ async function openSend(variantId) {
   sdStatus(job.warnings.length ? `Slicer warning: ${job.warnings[0]}` : '');
 }
 
+// Print again (Print history): the same G-code, read from the printer it ran on, sent to that printer or another one
+// through the Send dialog (pick the printer and toolheads, then Start print; nothing prints before that)
+async function openReprint(j) {
+  if (!state.config.printers || !state.config.printers.length) { toast('Add your printers’ addresses in Settings first.', 5000); openSettings(); return; }
+  const dlg = $('sendDialog'), { name } = histName(j.filename);
+  SEND.job = null; SEND.map = {}; SEND.blocked = false; SEND.reprint = true; SEND.nozzle = null; SEND.thumbs = [];
+  $('sdTitle').textContent = 'Print again'; $('sdVariantLbl').textContent = 'From';
+  $('sdFilaments').innerHTML = ''; $('sdPrinters').innerHTML = '<p class="hint">Checking your printers…</p>'; $('sdFilNote').textContent = '';
+  $('sdCautions').innerHTML = ''; $('sdCautions').classList.add('hidden');
+  $('sdVerify').innerHTML = `<p class="hint">Reading the G-code from ${esc(j.printer)} and checking it…</p>`;
+  if (SEND_PV) SEND_PV.clear();
+  if (!$('sdPreview').querySelector('.sd-pv-wait')) $('sdPreview').insertAdjacentHTML('beforeend', '<p class="hint sd-pv-wait">Drawing the print…</p>');
+  $('sdPvFeats').innerHTML = '';
+  $('sdStart').disabled = true;
+  $('sdThumb').src = HT.cache.get(j.id) || 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  $('sdName').value = String(j.filename).split('/').pop();
+  $('sdTime').textContent = '—'; $('sdGrams').textContent = '—';
+  $('sdVariant').textContent = `${j.printer}, ${j.start ? new Date(j.start).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''}`;
+  $('sdAgainNote').hidden = false;
+  const p = JSON.parse(localStorage.getItem(prefsKey) || '{}');
+  $('sdFlow').checked = !!p.flowCalibrate; $('sdTimelapse').checked = !!p.timelapse; $('sdLevel').checked = !!p.bedLevel;
+  sdStatus(`Reading the G-code from ${j.printer}…`);
+  dlg.showModal();
+  const [job, printers] = await Promise.all([
+    withBusy('send', `Reading ${name} from ${j.printer}…`, () => api.reprintPrepare(j.id)).catch(e => ({ error: cleanErr(e) })),
+    api.printersStatus().catch(() => []),
+  ]);
+  if (!dlg.open || !SEND.reprint) return;
+  if (job.error) { sdStatus(job.error, null, 'error'); $('sdVerify').innerHTML = ''; $('sdPreview').querySelector('.sd-pv-wait')?.remove(); return; }
+  SEND.job = job; SEND.printers = printers; SEND.nozzle = job.nozzle;
+  if (job.prefs) { $('sdFlow').checked = !!job.prefs.flowCalibrate; $('sdTimelapse').checked = !!job.prefs.timelapse; $('sdLevel').checked = !!job.prefs.bedLevel; }
+  renderSendVerify(job.verify);
+  showSendPreview(job);
+  $('sdTime').textContent = job.timeSeconds ? hm(job.timeSeconds) : '—';
+  $('sdGrams').textContent = job.grams ? `${fmt(job.grams)} g` : '—';
+  if (!HT.cache.get(j.id) && api.historyThumb) api.historyThumb(j.id).then(u => { if (u && SEND.job === job) $('sdThumb').src = u; }).catch(() => {});
+  const usable = printers.filter(x => x.online && !/printing|paused/.test(x.state));
+  SEND.printer = usable.find(x => x.name === j.printer) || usable[0] || printers[0] || null;
+  // the toolheads it used last time, when this app sent it to that printer
+  if (job.mapTable && SEND.printer && SEND.printer.name === j.printer) SEND.map = Object.fromEntries(job.mapTable.map(([f, h]) => [f, h]));
+  renderSendPrinters(); renderSendFilaments();
+  sdStatus(SEND.printer && SEND.printer.name === j.printer ? '' : `${j.printer} is busy or offline: pick the printer to print it on.`);
+}
 function printerLine(x) {
   if (!x.online) return { cls: 'off', text: `Offline: ${x.error}` };
   if (/printing|paused/.test(x.state)) return { cls: 'busy', text: `${x.state === 'paused' ? 'Paused' : 'Printing'}${x.filename ? ` ${x.filename}` : ''}${x.progress != null ? ` (${Math.round(x.progress * 100)}%)` : ''}` };
   const loaded = x.heads.filter(h => h.loaded).map(h => `T${h.index + 1} ${h.type}`).join(', ');
   // set up for other nozzles than this printer has (2.75)
-  const nz = state.info.printerSetup && state.info.printerSetup.nozzle, sizes = [...new Set((x.nozzles || []).map(h => h.size))];
-  if (nz && sizes.length && !sizes.includes(nz)) return { cls: 'busy', text: `Has ${sizes.join(' / ')} mm nozzles, but this print is set up for ${nz} mm: pick it under Toolheads first` };
+  const nz = SEND.reprint ? SEND.nozzle : state.info.printerSetup && state.info.printerSetup.nozzle, sizes = [...new Set((x.nozzles || []).map(h => h.size))];
+  if (nz && sizes.length && !sizes.includes(nz)) return { cls: 'busy', text: SEND.reprint ? `Has ${sizes.join(' / ')} mm nozzles, but this G-code was sliced for ${nz} mm` : `Has ${sizes.join(' / ')} mm nozzles, but this print is set up for ${nz} mm: pick it under Toolheads first` };
   return { cls: 'ready', text: `Ready${loaded ? `. Loaded: ${loaded}` : ''}` };
 }
 function renderSendPrinters() {
@@ -3282,11 +3360,11 @@ $('sdStart').onclick = async () => {
   sdStatus(`Uploading to ${pr.name}…`, 0);
   try {
     const mapTable = job.filaments.map(f => [f.index, SEND.map[f.index]]).sort((a, b) => a[0] - b[0]);
-    const r = await api.sendPrint({ variantId: job.variantId, printerIndex: pr.index, remoteName: $('sdName').value || job.remoteName, mapTable,
+    const r = await api.sendPrint({ variantId: job.variantId, reprintId: job.reprintId, printerIndex: pr.index, remoteName: $('sdName').value || job.remoteName, mapTable,
       prefs: { flowCalibrate: $('sdFlow').checked, timelapse: $('sdTimelapse').checked, bedLevel: $('sdLevel').checked }, thumbs: SEND.thumbs });
     localStorage.setItem('u1advisor.lastPrinter', pr.name);
     sdStatus(`Printing on ${r.printer}.`, 100, 'done');
-    toast(`Sent ${r.remote} to ${r.printer}. It’s printing now.`, 7000);
+    toast(r.inPlace ? `Started ${r.remote} again on ${r.printer}. It’s printing now.` : `Sent ${r.remote} to ${r.printer}. It’s printing now.`, 7000);
     state.history = null;
     setTimeout(() => $('sendDialog').close(), 1800);
   } catch (e) {

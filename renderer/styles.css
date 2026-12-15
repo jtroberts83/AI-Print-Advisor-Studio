@@ -1338,3 +1338,12 @@ dialog.usage { width: min(760px, 96vw); padding: 0; }
 .mediadlg .md-stage img { cursor: zoom-in; }
 .mediadlg .md-stage img:fullscreen, .mediadlg .md-stage video:fullscreen { max-height: none; width: 100%; height: 100%; background: #000; cursor: zoom-out; }
 .mediadlg .hint { margin: 8px 0 0; font-size: 12.5px; }
+.mediadlg .md-dl { width: 100%; aspect-ratio: 16 / 9; max-height: 72vh; display: grid; place-items: center; background: #000 center / cover no-repeat; }
+.mediadlg .md-dl-box { background: rgb(10 14 18 / .82); color: #fff; border-radius: var(--radius-m); padding: 16px 20px; width: min(420px, 80%); display: flex; flex-direction: column; gap: 10px; }
+.mediadlg .md-dl-n { font-size: 12.5px; opacity: .85; font-variant-numeric: tabular-nums; }
+.mediadlg .md-err { color: #fff; padding: 30px; text-align: center; }
+.mediadlg .md-acts .btn.disabled, .mediadlg .md-acts .btn:disabled { opacity: .45; pointer-events: none; }
+.sd-again { margin: 4px 0 0; padding: 8px 12px; border-radius: var(--radius-s); font-size: 13px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); }
+.sd-again[hidden] { display: none; }
+.mediadlg .md-dl .bx-fill { display: block; }

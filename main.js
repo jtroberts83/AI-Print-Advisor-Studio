@@ -1375,8 +1375,11 @@ ipcMain.handle('send-preview', async (_e, variantId) => { await S.ready;
   return toolpaths(await fs.readFile(r.gcodePath, 'utf8'));
 });
 
-ipcMain.handle('send-print', async (_e, { variantId, printerIndex, remoteName, mapTable, prefs, thumbs }) => { await S.ready;
-  const r = S.lastSlices[variantId];
+ipcMain.handle('send-print', async (_e, { variantId, reprintId, printerIndex, remoteName, mapTable, prefs, thumbs }) => { await S.ready;
+  // Print again (Print history): the G-code read back from the printer it first ran on, instead of a new slice
+  const rp = reprintId ? reprints.get(reprintId) : null;
+  if (reprintId && !rp) throw new Error('Open Print again from Print history again.');
+  const r = rp ? { gcodePath: rp.file, warnings: [] } : S.lastSlices[variantId];
   if (!r) throw new Error('Slice this version first.');
   const client = (await printerClients())[printerIndex];
   if (!client) throw new Error('Pick a printer.');
@@ -1398,11 +1401,14 @@ ipcMain.handle('send-print', async (_e, { variantId, printerIndex, remoteName, m
   if (bedSets.length && Math.max(...bedSets) === 0) throw new Error('This G-code never heats the bed (0 °C), so the first layer wouldn’t stick. Re-slice it in the app (the plate type is fixed automatically) and try again.');
   const gcode = withThumbnails(raw, pngs);
   const tmp = path.join(app.getPath('temp'), `u1-send-${Date.now()}.gcode`);
-  await fs.writeFile(tmp, gcode);
   const name = safeRemoteName(remoteName);
+  // printed again on the same printer under the same name: the file is already there (and unchanged), so no upload
+  const inPlace = rp && client.name === rp.job.printer && name === safeRemoteName(String(rp.job.filename).split('/').pop()) && !String(rp.job.filename).includes('/')
+    && await client.fileMeta(rp.job.filename).then(m => m && Number(m.size) === rp.size).catch(() => false);
+  if (!inPlace) await fs.writeFile(tmp, gcode);
   try {
     let lastPct = -1;
-    const remote = await client.upload(tmp, name, (f) => {
+    const remote = inPlace ? rp.job.filename : await client.upload(tmp, name, (f) => {
       const pct = Math.floor(f * 100);
       if (pct !== lastPct) { lastPct = pct; win.webContents.send('send-progress', { stage: 'upload', pct, label: `Uploading to ${client.name}… ${pct}%` }); }
     });
@@ -1410,6 +1416,12 @@ ipcMain.handle('send-print', async (_e, { variantId, printerIndex, remoteName, m
     const res = await client.startPrint(remote, { mapTable, bedLevel: prefs.bedLevel, flowCalibrate: prefs.flowCalibrate, timelapse: prefs.timelapse });
     // keep the exact project that was printed, so a later troubleshooting session can show and paint it
     let modelPath = null;
+    if (rp) {
+      await S.printLog.addRun({ file: name, modelPath: (rp.job.run && rp.job.run.modelPath) || null, source: `Print again of ${rp.job.filename} (${rp.job.printer})`, printer: client.name,
+        changes: (rp.job.run && rp.job.run.changes) || [], sent: true, reprint: true, mapTable, prefs });
+      logLine(`print again: ${rp.job.filename} from ${rp.job.printer} on ${client.name}${inPlace ? ' (file already on the printer)' : ''}`);
+      return { ok: true, printer: client.name, remote, method: res.method, inPlace: !!inPlace };
+    }
     try {
       const dir = path.join(app.getPath('userData'), 'sent'); await fs.mkdir(dir, { recursive: true });
       modelPath = path.join(dir, name.replace(/\.gcode$/i, '') + '.3mf');
@@ -1419,6 +1431,64 @@ ipcMain.handle('send-print', async (_e, { variantId, printerIndex, remoteName, m
     return { ok: true, printer: client.name, remote, method: res.method };
   } finally { fs.unlink(tmp).catch(() => {}); }
 });
+
+// ---------- Print again (Print history) ----------
+// Reads the exact G-code a past print used from the printer it ran on (read-only), checks it the way Send checks a new
+// slice (bed size, cold bed, slicer errors), and describes it for the Send dialog, where any printer can be picked.
+// Nothing is printed until Start print is clicked there.
+const reprints = new Map();   // reprint id → { file, job, size }
+ipcMain.handle('reprint-prepare', async (_e, jobId) => { await S.ready;
+  if (FAKE_PRINTER || DEMO) throw new Error('Print again isn’t available in the tour.');
+  const job = (S.lastJobs || []).find(j => j.id === jobId);
+  if (!job) throw new Error('That print is no longer in the list. Refresh Print history.');
+  const src = (await printerClients()).find(c => c.name === job.printer);
+  if (!src) throw new Error(`${job.printer} is no longer in Settings, so its G-code can’t be read.`);
+  let meta;
+  try { meta = await src.fileMeta(job.filename); }
+  catch (e) { throw new Error(`Couldn’t reach ${job.printer} to read the G-code (${e.name === 'AbortError' ? 'no response' : e.message}). Check that it’s on.`); }
+  const gone = () => new Error(`The G-code “${job.filename}” is no longer on ${job.printer} (it was deleted), so it can’t be printed again from here. Send the model again from its project instead.`);
+  const dir = path.join(appTemp(), 'reprint'); await fs.mkdir(dir, { recursive: true });
+  const fetchTo = async (file) => {
+    progress(`Reading the G-code from ${job.printer}…`);
+    try { await src.download(job.filename, file + '.part', { onProgress: (f) => progress(`Reading the G-code from ${job.printer}… ${Math.floor(f * 100)}%`) }); }
+    catch (e) { fs.unlink(file + '.part').catch(() => {}); if (/no longer on the printer/.test(e.message)) throw gone(); throw new Error(`Couldn’t read the G-code from ${job.printer}: ${e.message}`); }
+    await fs.rename(file + '.part', file);
+  };
+  let id, file;
+  if (!meta) {   // no metadata: the file is gone, or the printer hasn't read it yet; the download tells which
+    id = crypto.createHash('sha1').update(`${jobId}|nometa|${Date.now()}`).digest('hex').slice(0, 16); file = path.join(dir, `${id}.gcode`);
+    await fetchTo(file);
+    meta = { size: (await fs.stat(file)).size, modified: null };
+  } else {
+    id = crypto.createHash('sha1').update(`${jobId}|${meta.size}|${meta.modified}`).digest('hex').slice(0, 16); file = path.join(dir, `${id}.gcode`);
+    if (!fss.existsSync(file)) await fetchTo(file);
+  }
+  // the same name with a different size, or saved after the print started: the file was replaced since
+  const startS = job.start ? Date.parse(job.start) / 1000 : 0;
+  const changed = (job.fileSize && Number(meta.size) !== Number(job.fileSize)) || (startS && meta.modified && meta.modified > startS + 120);
+  const raw = await fs.readFile(file, 'utf8');
+  const cfg = parseConfigBlock(raw) || {};
+  let filaments = (job.filaments || []).map(f => ({ index: f.i, type: f.type || 'PLA', color: f.color || '#888888', grams: f.grams || 0, preset: f.name || '' }));
+  if (!filaments.length) {
+    const t = [].concat(cfg.filament_type || 'PLA')[0], c = [].concat(cfg.filament_colour || '#888888')[0];
+    filaments = [{ index: 0, type: String(t).split(';')[0] || 'PLA', color: String(c).split(';')[0] || '#888888', grams: Number(job.grams) || 0, preset: '' }];
+  }
+  const used = filaments.map(f => f.index + 1);
+  const problems = preflight(raw, cfg, { warnings: [], usedSlots: used });
+  const bed = bedCheck(raw, cfg);
+  const startBlock = raw.slice(0, Math.max(0, raw.indexOf(';LAYER_CHANGE')) || 200000);
+  const bedSets = [...startBlock.matchAll(/^M(?:140|190)\b[^\n]*?\bS(\d+(?:\.\d+)?)/gm)].map(m => +m[1]);
+  if (bedSets.length && Math.max(...bedSets) === 0) problems.push({ severity: 'block', title: 'Never heats the bed', detail: 'This G-code sets the bed to 0 °C, so the first layer wouldn’t stick.' });
+  if (changed) problems.unshift({ severity: 'warn', title: 'The file on the printer was replaced since this print', detail: `It has the same name but is a different file now${meta.modified ? ` (saved ${new Date(meta.modified * 1000).toLocaleString()})` : ''}, so printing it prints that newer version, not exactly the one from ${job.start ? new Date(job.start).toLocaleDateString() : 'then'}.` });
+  reprints.set(id, { file, job, size: Number(meta.size) });
+  const nz = Number(String([].concat(cfg.nozzle_diameter || '')[0]).split(/[;,]/)[0]) || null;
+  const sameRun = job.run && job.run.printer === job.printer && Array.isArray(job.run.mapTable) ? job.run.mapTable : null;
+  return { reprintId: id, remoteName: String(job.filename).split('/').pop(), timeSeconds: job.estimatedSeconds || Number(cfg.estimated_time) || null,
+    grams: Number(job.grams) || filaments.reduce((t, f) => t + (f.grams || 0), 0), filaments, warnings: [], corrections: [], nozzle: nz,
+    verify: { reprint: true, checks: [], summary: [], problems, blocked: problems.some(p => p.severity === 'block') || !!(bed && !bed.ok), bed },
+    source: job.printer, when: job.start, changed: !!changed, mapTable: sameRun, prefs: (job.run && job.run.prefs) || null };
+});
+ipcMain.handle('reprint-preview', async (_e, id) => { const rp = reprints.get(id); if (!rp) throw new Error('Open Print again again.'); return toolpaths(await fs.readFile(rp.file, 'utf8')); });
 
 // ---------- crash safety: session, AI answer archive, logging ----------
 // Nothing paid for is lost to a crash: every AI answer is archived per file the moment it arrives, the working
@@ -3639,12 +3709,39 @@ async function jobThumb(job) {
   else thumbMiss.add(key);
   return url;
 }
-// The Print Monitor's camera media for the Print history list: each print's final photo (taken by the monitor, on this
-// PC) and its timelapse video (on the printer; listed read-only, streamed through the monitor's own address).
-const tlLists = new Map();   // printer id → { at, list }: the printer's timelapse list, read at most once a minute
+// The camera media of each print for the Print history list: its final photo (taken by the Print Monitor, kept on this
+// PC) and its timelapse video (on the printer, listed read-only). A timelapse is downloaded whole before it plays
+// (streaming it from the printer stutters), into a temp folder that is emptied when the app quits.
+// (one folder per data folder, so a second copy of the app with its own data never empties this one's)
+const appTemp = () => path.join(app.getPath('temp'), 'AI 3D Print Advisor Studio', crypto.createHash('sha1').update(app.getPath('userData')).digest('hex').slice(0, 10));
+const tlDir = () => path.join(appTemp(), 'timelapses');
+const tlLists = new Map();   // printer name → { at, list }: the printer's timelapse list, read at most once a minute
+const pBase = (u) => String(u || '').trim().replace(/\/+$/, '').replace(/^(?!https?:\/\/)/, 'http://');
+async function printerTimelapses(p) {
+  const c = tlLists.get(p.name);
+  if (c && Date.now() - c.at < 60000) return c.list;
+  const get = async (root) => {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 8000);
+    try { const r = await fetch(`${pBase(p.url)}/server/files/list?root=${root}`, { signal: ctrl.signal, headers: p.apiKey ? { 'X-Api-Key': p.apiKey } : {} }); return r.ok ? ((await r.json()).result || []) : null; }
+    finally { clearTimeout(t); }
+  };
+  let root = 'camera', files = await get('camera').catch(() => null);
+  if (!files) { root = 'timelapse'; files = await get('timelapse').catch(() => null); }
+  if (!files) return null;
+  const names = new Set(files.map(f => f.path));
+  const list = files.filter(f => /\.mp4$/i.test(f.path)).map((f) => {
+    const a = f.path.slice(0, -4) + '_cover.jpg', b = f.path.slice(0, -4) + '.jpg';
+    return { path: f.path, root, size: f.size, modified: f.modified, cover: names.has(a) ? a : names.has(b) ? b : null };
+  });
+  tlLists.set(p.name, { at: Date.now(), list });
+  return list;
+}
+const tlKey = (printer, root, rel) => Buffer.from(JSON.stringify([printer, root, rel])).toString('base64url');
+function tlUnkey(k) { try { const [printer, root, rel] = JSON.parse(Buffer.from(String(k), 'base64url').toString('utf8')); return { printer, root, rel }; } catch { return null; } }
+const tlOk = (t) => t && ['camera', 'timelapse'].includes(t.root) && typeof t.rel === 'string' && t.rel && !t.rel.split('/').some(s => s === '..' || !s);
 ipcMain.handle('history-media', async () => { await S.ready;
   const jobs = S.lastJobs || [];
-  if (FAKE_PRINTER || DEMO || !jobs.length) return { media: {}, monitor: false };
+  if (FAKE_PRINTER || DEMO || !jobs.length) return { media: {} };
   const root = path.join(app.getPath('userData'), 'monitor', 'gallery'), photos = [];
   for (const pid of await fs.readdir(root).catch(() => [])) {
     for (const f of await fs.readdir(path.join(root, pid)).catch(() => [])) {
@@ -3655,26 +3752,84 @@ ipcMain.handle('history-media', async () => { await S.ready;
       } catch {}
     }
   }
-  const videos = {}, watches = [...Monitor.watches.values()];
-  await Promise.all(watches.map(async (w) => {
-    const c = tlLists.get(w.id);
-    let list = c && Date.now() - c.at < 60000 ? c.list : null;
-    if (!list) {
-      list = await Promise.race([w.listTimelapses(), new Promise((_r, rej) => setTimeout(() => rej(new Error('timeout')), 8000))]).catch(() => null);
-      if (list) tlLists.set(w.id, { at: Date.now(), list });
-    }
-    if (list) videos[w.cfg.name] = list.map(v => ({ ...v, pid: w.id }));
-  }));
-  const enc = (s) => String(s).split('/').map(encodeURIComponent).join('/');
+  const videos = {};
+  await Promise.all((await getPrinters()).filter(p => p.url).map(async (p) => { const l = await printerTimelapses(p).catch(() => null); if (l) videos[p.name] = l; }));
   const media = {};
   for (const [id, m] of Object.entries(HistMedia.matchMedia(jobs, { photos, videos }))) {
+    const printer = (S.lastJobs.find(j => j.id === id) || {}).printer;
     media[id] = {
       photos: m.photos.map(p => ({ src: `/api/monitor/gallery/${encodeURIComponent(p.pid)}/${encodeURIComponent(p.file)}`, taken: p.taken, kind: p.kind })),
-      videos: m.videos.map(v => { const f = (p) => `/api/monitor/p/${encodeURIComponent(v.pid)}/file/${v.root}/${enc(p)}`; return { src: f(v.path), cover: v.cover ? f(v.cover) : null, size: v.size || 0, modified: v.modified || 0, name: v.path.split('/').pop() }; }),
+      videos: m.videos.map(v => ({ key: tlKey(printer, v.root, v.path), cover: v.cover ? `/api/pfile/${tlKey(printer, v.root, v.cover)}` : null, size: v.size || 0, modified: v.modified || 0, name: v.path.split('/').pop() })),
     };
   }
-  return { media, monitor: watches.length > 0 };
+  return { media };
 });
+// a timelapse, downloaded once per session (several asks for the same one share the download)
+const tlRuns = new Map();
+ipcMain.handle('timelapse-local', async (e, key) => { await S.ready;
+  const t = tlUnkey(key);
+  if (!tlOk(t) || !/\.mp4$/i.test(t.rel)) throw new Error('Not a timelapse.');
+  const p = (await getPrinters()).find(x => x.name === t.printer && x.url);
+  if (!p) throw new Error(`${t.printer} is no longer in Settings.`);
+  const name = crypto.createHash('sha1').update(key).digest('hex').slice(0, 16) + '.mp4', file = path.join(tlDir(), name), url = `/api/tl/${name}`;
+  if (fss.existsSync(file)) return { url, file: name };
+  if (!tlRuns.has(key)) {
+    tlRuns.set(key, (async () => {
+      await fs.mkdir(tlDir(), { recursive: true });
+      const part = file + '.part';
+      let last = 0;
+      try {
+        await new U1Printer(p).download(t.rel, part, { root: t.root, timeout: 60000, onProgress: (f, got, total) => {
+          const now = Date.now(); if (now - last < 150 && f < 1) return; last = now;
+          if (!e.sender.isDestroyed()) e.sender.send('timelapse-progress', { key, pct: Math.floor(f * 100), got, total });
+        } });
+      } catch (err) { fs.unlink(part).catch(() => {}); throw new Error(/no longer on the printer/.test(err.message) ? 'The video is no longer on the printer.' : `Couldn’t download the video from ${p.name}: ${err.message}`); }
+      await fs.rename(part, file);
+      return { url, file: name };
+    })().finally(() => tlRuns.delete(key)));
+  }
+  return tlRuns.get(key);
+});
+ipcMain.handle('timelapse-save', async (_e, { key, file }) => {
+  const t = tlUnkey(key);
+  if (!tlOk(t) || !/^[0-9a-f]{16}\.mp4$/.test(String(file))) throw new Error('Not a timelapse.');
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('videos'), t.rel.split('/').pop()), filters: [{ name: 'Video', extensions: ['mp4'] }] });
+  if (r.canceled || !r.filePath) return null;
+  await fs.copyFile(path.join(tlDir(), file), r.filePath);
+  return r.filePath;
+});
+// app://bundle/api/tl/<file>: a downloaded timelapse, with seeking (Range); app://bundle/api/pfile/<key>: a timelapse's cover picture
+async function tlServe(req, rel) {
+  if (!/^[0-9a-f]{16}\.mp4$/.test(rel)) return new Response('Not found', { status: 404 });
+  const file = path.join(tlDir(), rel);
+  let size; try { size = (await fs.stat(file)).size; } catch { return new Response('Not found', { status: 404 }); }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  let start = 0, end = size - 1, status = 200;
+  if (m && (m[1] || m[2])) {
+    if (m[1]) { start = +m[1]; end = m[2] ? Math.min(+m[2], size - 1) : size - 1; } else { start = Math.max(0, size - +m[2]); }
+    if (start > end || start >= size) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+    status = 206;
+  }
+  const { Readable } = require('stream');
+  const headers = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': String(end - start + 1), 'cache-control': 'no-store' };
+  if (status === 206) headers['content-range'] = `bytes ${start}-${end}/${size}`;
+  return new Response(Readable.toWeb(fss.createReadStream(file, { start, end })), { status, headers });
+}
+async function pfileServe(key) {
+  const t = tlUnkey(key);
+  if (!tlOk(t) || !/\.(jpe?g|png)$/i.test(t.rel)) return new Response('Not found', { status: 404 });
+  const p = (await getPrinters()).find(x => x.name === t.printer && x.url);
+  if (!p) return new Response('Not found', { status: 404 });
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const r = await fetch(`${pBase(p.url)}/server/files/${t.root}/${t.rel.split('/').map(encodeURIComponent).join('/')}`, { signal: ctrl.signal, headers: p.apiKey ? { 'X-Api-Key': p.apiKey } : {} });
+    if (!r.ok) return new Response('Not found', { status: 404 });
+    return new Response(Buffer.from(await r.arrayBuffer()), { headers: { 'content-type': /png$/i.test(t.rel) ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=3600' } });
+  } catch { return new Response('Not found', { status: 404 }); } finally { clearTimeout(timer); }
+}
+// the temp folder (timelapses, Print again G-codes) is emptied when the app quits, and on start after a crash
+function clearAppTemp() { try { fss.rmSync(appTemp(), { recursive: true, force: true }); } catch {} }
+app.on('will-quit', clearAppTemp);
 ipcMain.handle('report-thumb', async (_e, jobId) => { await S.ready; return jobThumb((S.reportJobs || []).find(j => j.id === jobId)); });
 ipcMain.handle('history-thumb', async (_e, jobId) => { await S.ready; return jobThumb((S.lastJobs || []).find(j => j.id === jobId)); });
 
@@ -4130,6 +4285,8 @@ else {
       const u = new URL(req.url);
       // the Print Monitor's data (src/monitor/hub.js): printers, camera frames, previews, timelapses, photos
       if (u.host === 'bundle' && u.pathname.startsWith('/api/monitor/')) return Monitor.handle(req);
+      if (u.host === 'bundle' && u.pathname.startsWith('/api/tl/')) return tlServe(req, decodeURIComponent(u.pathname.slice(8)));
+      if (u.host === 'bundle' && u.pathname.startsWith('/api/pfile/')) return pfileServe(decodeURIComponent(u.pathname.slice(11)));
       const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
       // app://filament/images/<name>: product photos of the filament inventory, from the data folder
       const root = u.host === 'filament' ? Fil.imagesDir : __dirname;
@@ -4140,6 +4297,7 @@ else {
         return new Response(body, { headers: { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' } });
       } catch { return new Response('Not found', { status: 404 }); }
     });
+    clearAppTemp();   // left over from a crash
     DEMO = decideTour();
     // window first; everything slow happens after it is on screen, with progress shown in the app
     // each part that holds the app up for over a second is named in the log (a slow start is then easy to place)

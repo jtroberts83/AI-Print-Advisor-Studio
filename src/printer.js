@@ -127,17 +127,30 @@ class U1Printer {
     });
   }
 
-  // GET /server/files/gcodes/<path> into a local file.
-  download(remotePath, localPath) {
+  // a file's size and date on the printer (Moonraker /server/files/metadata), or null when it isn't there
+  // (Moonraker answers 404 "Metadata not available" for a file that isn't there, and rarely for one it hasn't read yet)
+  async fileMeta(remotePath) {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const res = await fetch(`${this.base}/server/files/metadata?filename=${encodeURIComponent(remotePath)}`, { signal: ctrl.signal, headers: headers(this.apiKey) });
+      if (res.status === 404) return null;
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((body && body.error && body.error.message) || `HTTP ${res.status}`);
+      return (body && body.result) || null;
+    } finally { clearTimeout(t); }
+  }
+
+  // GET /server/files/<root>/<path> into a local file (G-codes by default; timelapses are in root "camera")
+  download(remotePath, localPath, { root = 'gcodes', onProgress = null, timeout = 120000 } = {}) {
     return new Promise((resolve, reject) => {
-      const url = new URL(`${this.base}/server/files/gcodes/${String(remotePath).split('/').map(encodeURIComponent).join('/')}`);
+      const url = new URL(`${this.base}/server/files/${root}/${String(remotePath).split('/').map(encodeURIComponent).join('/')}`);
       const lib = url.protocol === 'https:' ? https : http;
       const req = lib.get(url, { headers: headers(this.apiKey) }, (res) => {
         if (res.statusCode !== 200) { res.resume(); return reject(new Error(res.statusCode === 404 ? 'That G-code is no longer on the printer' : `HTTP ${res.statusCode}`)); }
         // a connection that drops part way still "finishes": check the size, so a cut-off file is never kept
         const want = Number(res.headers['content-length']) || 0;
         let got = 0, aborted = false;
-        res.on('data', (c) => { got += c.length; });
+        res.on('data', (c) => { got += c.length; if (onProgress && want) onProgress(got / want, got, want); });
         res.on('aborted', () => { aborted = true; });
         res.on('error', (e) => { aborted = true; out.destroy(e); });
         const out = fs.createWriteStream(localPath);
@@ -149,7 +162,7 @@ class U1Printer {
         out.on('error', reject);
       });
       req.on('error', e => reject(new Error(/ECONNREFUSED|EHOSTUNREACH|ENOTFOUND/.test(e.code || e.message) ? 'Printer not reachable' : e.message)));
-      req.setTimeout(120000, () => req.destroy(new Error('timed out')));
+      req.setTimeout(timeout, () => req.destroy(new Error('timed out')));
     });
   }
 
