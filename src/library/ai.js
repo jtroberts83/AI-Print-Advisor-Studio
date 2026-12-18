@@ -2,20 +2,25 @@
 // then groups the files that are the same design or project, even when their names have nothing in common, and
 // sorts every file into a kind of thing ("Toolhead Service Stations"). Runs only when the user clicks AI sort and
 // confirms the estimated cost. Results are kept in <userData>/library/ai.json, so a later run only looks at new or
-// changed files (the grouping step, text only, runs again over everything).
+// changed files. The grouping step goes by category in parts of about 200 files; each part's answer is kept too, so a
+// later run only regroups the parts whose files changed (or the parts that failed last time).
 const fs = require('fs/promises');
 const path = require('path');
+const crypto = require('crypto');
 
 const LOOK_MODELS = { quick: 'claude-haiku-5-5', thorough: 'claude-sonnet-5-5' };
 const GROUP_MODEL = 'claude-sonnet-5-5';
 const BATCH = 12;          // files per "look" request
 const PARALLEL = 4;        // look requests at once
-const CHUNK = 1500;        // files per grouping request
+const PART = 200;          // files per grouping request (1,450 in one request made answers too long to finish)
+const MIN_PART = 25;       // a cut-off answer splits the part in two, down to this size
+const GROUP_PARALLEL = 3;
+const GROUP_VERSION = 2;   // bump when the grouping prompt changes, so kept answers are asked again
 const MAX_PIC = 1.5e6;     // bytes: bigger embedded pictures are skipped (the name is still read)
 
 // $ per million tokens, for the estimate shown before a run (actual costs are recorded by src/spend.js)
 const PRICE = { 'claude-haiku-5-5': [0.10, 0.50], 'claude-sonnet-5-5': [2, 10] };
-const LOOK_IN = 340, LOOK_OUT = 110, GROUP_IN = 60, GROUP_OUT = 8;   // tokens per file, measured on a real library
+const LOOK_IN = 340, LOOK_OUT = 110, GROUP_IN = 130, GROUP_OUT = 20;   // tokens per file, measured on a real library
 
 const sigOf = (r) => r.hash || `${r.size}:${r.mtime}`;
 const folderOf = (r) => {
@@ -23,11 +28,17 @@ const folderOf = (r) => {
   return rel.split(/[\\/]|::/).slice(0, -1).join(' / ');
 };
 
-function estimate(items, store, level) {
+// look: files Claude still has to look at; group: files in grouping parts that have to be asked (again)
+function estimate(items, store, level, { force = false } = {}) {
   const todo = items.filter(r => needsLook(r, store));
+  const known = items.filter(r => !needsLook(r, store));
+  let group = 0;
+  for (const p of parts(known, store)) if (force || !(store.parts || {})[p.key]) group += p.rows.length;
+  // new files land in parts we can't know yet: count them and some of their part-mates
+  if (todo.length) group = Math.min(items.length, group + todo.length + Math.min(known.length, todo.length * 20));
   const look = PRICE[LOOK_MODELS[level]] || PRICE['claude-haiku-5-5'], grp = PRICE[GROUP_MODEL];
-  const usd = (todo.length * (LOOK_IN * look[0] + LOOK_OUT * look[1]) + items.length * (GROUP_IN * grp[0] + GROUP_OUT * grp[1])) / 1e6;
-  return { look: todo.length, total: items.length, usd: +usd.toFixed(2) };
+  const usd = (todo.length * (LOOK_IN * look[0] + LOOK_OUT * look[1]) + group * (GROUP_IN * grp[0] + GROUP_OUT * grp[1])) / 1e6;
+  return { look: todo.length, group, total: items.length, usd: +usd.toFixed(2) };
 }
 const needsLook = (r, store) => { const f = store.files[r.id]; return !f || f.sig !== sigOf(r); };
 
@@ -103,20 +114,27 @@ function groupLines(rows, store, smartOf, similar) {
   return text;
 }
 
-// split a big library by category so each grouping request stays a sensible size
-function chunks(rows, store) {
-  if (rows.length <= CHUNK) return [rows];
+// the grouping parts: one per category (small categories share one), big categories cut into slices of about PART
+// files in folder order, so files downloaded together stay together. Stable, so unchanged parts keep their key.
+function parts(rows, store) {
+  const catOf = (r) => (store.files[r.id] || {}).category || 'Other';
   const byCat = new Map();
-  for (const r of rows) { const c = (store.files[r.id] || {}).category || 'Other'; (byCat.get(c) || byCat.set(c, []).get(c)).push(r); }
-  const out = []; let cur = [];
-  for (const list of [...byCat.values()].sort((a, b) => b.length - a.length)) {
-    for (let k = 0; k < list.length; k += CHUNK) {
-      const part = list.slice(k, k + CHUNK);
-      if (cur.length + part.length > CHUNK && cur.length) { out.push(cur); cur = []; }
-      cur.push(...part);
+  for (const r of rows) { const c = catOf(r); (byCat.get(c) || byCat.set(c, []).get(c)).push(r); }
+  const small = [], buckets = [];
+  for (const [c, list] of [...byCat].sort((a, b) => a[0].localeCompare(b[0]))) (list.length < 8 ? small : buckets).push(...(list.length < 8 ? list : [list]));
+  if (small.length) buckets.push(small);
+  const order = (r) => `${catOf(r)}\u0000${folderOf(r).toLowerCase()}\u0000${require('./names').fileOf(r.entry || r.path).toLowerCase()}\u0000${r.id}`;
+  const out = [];
+  for (const list of buckets) {
+    list.sort((a, b) => (order(a) < order(b) ? -1 : 1));
+    const n = Math.ceil(list.length / PART), size = Math.ceil(list.length / n);
+    for (let k = 0; k < list.length; k += size) {
+      const slice = list.slice(k, k + size);
+      const h = crypto.createHash('sha1').update(String(GROUP_VERSION));
+      for (const r of slice) { const f = store.files[r.id] || {}; h.update(`|${r.id}:${f.sig}:${f.model}`); }
+      out.push({ key: h.digest('hex').slice(0, 20), rows: slice });
     }
   }
-  if (cur.length) out.push(cur);
   return out;
 }
 
@@ -142,7 +160,8 @@ function readSort(ans, rows) {
 
 // ---------- the run ----------
 // items: index records; store: loaded ai.json; call: (args) => callStructured(args); onProgress({phase, done, total})
-async function run({ items, store, level = 'quick', apiKey, call, thumbs, similar = [], smartOf = () => null, onProgress = () => {}, save = async () => {}, cancelled = () => false }) {
+async function run({ items, store, level = 'quick', apiKey, call, thumbs, similar = [], smartOf = () => null, onProgress = () => {}, save = async () => {}, signal, force = false }) {
+  const cancelled = () => !!(signal && signal.aborted);
   const model = LOOK_MODELS[level] || LOOK_MODELS.quick;
   const todo = items.filter(r => needsLook(r, store));
   let done = 0, failed = 0, lastErr = null;
@@ -154,12 +173,13 @@ async function run({ items, store, level = 'quick', apiKey, call, thumbs, simila
     while (next < batches.length && !cancelled()) {
       const batch = batches[next++];
       try {
-        const ans = await call({ apiKey, model, system: LOOK_SYSTEM, content: await lookContent(batch, thumbs), schema: lookSchema });
+        const ans = await call({ apiKey, model, system: LOOK_SYSTEM, content: await lookContent(batch, thumbs), schema: lookSchema, signal });
         for (const f of ans.files || []) {
           const r = batch[f.n - 1]; if (!r) continue;
           store.files[r.id] = { sig: sigOf(r), en: clean(f.englishName, 80), lang: clean(f.nameLanguage, 8).toLowerCase(), what: clean(f.whatItIs, 60), looks: clean(f.looks, 240), category: clean(f.category, 40), model };
         }
       } catch (e) {
+        if (e.stopped || e.name === 'AbortError' || cancelled()) return;
         failed += batch.length; lastErr = e;
         if (/API key|credits|not found/i.test(e.message)) throw e;   // nothing else will work either
       }
@@ -172,27 +192,67 @@ async function run({ items, store, level = 'quick', apiKey, call, thumbs, simila
   if (cancelled()) return { cancelled: true, looked: done, failed };
   if (failed && failed === todo.length) throw lastErr || new Error('Claude could not look at the files.');
 
+  // step 2, part by part; kept answers are reused
   const rows = items.filter(r => store.files[r.id]);
-  const parts = chunks(rows, store);
+  const all = parts(rows, store);
+  store.parts = store.parts || {};
+  const asks = all.filter(p => force || !store.parts[p.key]);
+  let gdone = 0, gfailed = 0, gErr = null;
+  onProgress({ phase: 'group', done: 0, total: asks.length });
+  const ask = async (part) => {
+    try {
+      const ans = await call({ apiKey, model: GROUP_MODEL, system: GROUP_SYSTEM, content: [{ type: 'text', text: groupLines(part, store, smartOf, similar) }],
+        schema: groupSchema, maxTokens: 16000, cutoffFails: true, signal });
+      return readSort(ans, part);
+    } catch (e) {
+      if (!e.cutoff || part.length < MIN_PART * 2) throw e;
+      const half = Math.ceil(part.length / 2);   // too long to answer in one go: ask for each half
+      const x = await ask(part.slice(0, half)), y = await ask(part.slice(half));
+      return { groups: [...x.groups, ...y.groups], kinds: [...x.kinds, ...y.kinds] };
+    }
+  };
+  let gnext = 0;
+  const gworker = async () => {
+    while (gnext < asks.length && !cancelled()) {
+      const p = asks[gnext++];
+      try { store.parts[p.key] = { at: Date.now(), ...(await ask(p.rows)) }; }
+      catch (e) {
+        if (e.stopped || e.name === 'AbortError' || cancelled()) return;
+        gfailed += p.rows.length; gErr = e;
+        if (/API key|credits|not found/i.test(e.message)) { fatal = fatal || e; return; }
+      }
+      gdone++;
+      onProgress({ phase: 'group', done: gdone, total: asks.length });
+      await save();
+    }
+  };
+  let fatal = null;
+  await Promise.all(Array.from({ length: Math.min(GROUP_PARALLEL, asks.length) }, gworker));
+  if (fatal) throw fatal;
+
+  // put the kept parts together (a part that failed this time is left out until a later run)
+  const live = new Set(all.map(p => p.key));
+  for (const k of Object.keys(store.parts)) if (!live.has(k)) delete store.parts[k];
   const sorted = { groups: [], kinds: [] };
-  for (let k = 0; k < parts.length && !cancelled(); k++) {
-    onProgress({ phase: 'group', done: k, total: parts.length });
-    const ans = await call({ apiKey, model: GROUP_MODEL, system: GROUP_SYSTEM, content: [{ type: 'text', text: groupLines(parts[k], store, smartOf, similar) }], schema: groupSchema });
-    const s = readSort(ans, parts[k]);
+  for (const p of all) {
+    const s = store.parts[p.key]; if (!s) continue;
     sorted.groups.push(...s.groups);
     for (const kd of s.kinds) {
       const have = sorted.kinds.find(x => x.name.toLowerCase() === kd.name.toLowerCase());
-      if (have) have.ids.push(...kd.ids); else sorted.kinds.push(kd);
+      if (have) have.ids.push(...kd.ids); else sorted.kinds.push({ ...kd, ids: [...kd.ids] });
     }
   }
-  if (cancelled()) return { cancelled: true, looked: done, failed };
-  store.sort = { at: Date.now(), level, groups: sorted.groups, kinds: sorted.kinds };
+  const unsorted = all.filter(p => !store.parts[p.key]).reduce((t, p) => t + p.rows.length, 0);
+  store.problem = (failed || unsorted) ? { at: Date.now(), looks: failed, unsorted, message: String((gErr || lastErr || {}).message || '').slice(0, 300) } : null;
+  if (sorted.groups.length || sorted.kinds.length) store.sort = { at: Date.now(), level, groups: sorted.groups, kinds: sorted.kinds };
   await save();
+  if (cancelled()) return { cancelled: true, looked: done, failed };
+  if (!store.sort) throw gErr || new Error('Claude could not group the files.');
   onProgress({ phase: 'done', done: 1, total: 1 });
-  return { looked: done, failed, groups: sorted.groups.length, kinds: sorted.kinds.length };
+  return { looked: done, failed, unsorted, asked: asks.length, groups: sorted.groups.length, kinds: sorted.kinds.length, problem: store.problem && store.problem.message };
 }
 
-const blank = () => ({ v: 1, files: {}, sort: null });
+const blank = () => ({ v: 1, files: {}, sort: null, parts: {}, problem: null });
 async function load(dir) {
   try { const s = JSON.parse(await fs.readFile(path.join(dir, 'ai.json'), 'utf8')); return s && s.v === 1 ? { ...blank(), ...s } : blank(); } catch { return blank(); }
 }
@@ -201,4 +261,4 @@ async function store(dir, s) {
   await fs.rename(path.join(dir, 'ai.json.tmp'), path.join(dir, 'ai.json'));
 }
 
-module.exports = { run, estimate, load, store, blank, readSort, groupLines, chunks, lookContent, sigOf, LOOK_MODELS, GROUP_MODEL };
+module.exports = { run, estimate, load, store, blank, readSort, groupLines, parts, lookContent, sigOf, LOOK_MODELS, GROUP_MODEL, PART };

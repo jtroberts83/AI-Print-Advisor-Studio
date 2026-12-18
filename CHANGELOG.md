@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.82.1
+- Prints Library, **AI sort fixes**:
+  - With a big library, the grouping step could fail, so nothing was grouped and the app didn't say so clearly. On
+    1,400 files Claude's answer was too long and was cut off. Grouping now goes by category in parts of about 200
+    files, and a part whose answer is cut off is split in two and asked again.
+  - Each part's groups are kept. A later run regroups only the parts with new or changed files. If a part fails, the
+    other parts are still sorted, and **Try again** asks only for the unfinished part.
+  - When Claude has already looked at every file, AI sort says so and offers only the grouping step, at its own
+    (lower) cost. Before, it showed the Quick/Thorough choice again, which looked like it would start over.
+  - A failed run now shows a message that stays until you close it, instead of a short toast. The AI sort panel also
+    shows when grouping didn't finish (**Finish grouping…**).
+  - **Stop** stops the request that is running. Before, it waited until the request and its retries finished.
+  - More accurate cost estimate for the grouping step.
+
 ## 2.82.0
 - Prints Library: **AI sort** (left side; uses your Anthropic API key, only when you click it).
   - Claude looks at each file's **picture** and **name** and **groups the same design** even when the names are

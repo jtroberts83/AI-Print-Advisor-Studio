@@ -3761,18 +3761,18 @@ ipcMain.handle('lib-trash', async (_e, id) => {
   return true;
 });
 // AI sort: Claude looks at each file's picture and names, then groups and sorts them (src/library/ai.js)
-ipcMain.handle('lib-ai-estimate', async () => {
+ipcMain.handle('lib-ai-estimate', async (_e, force) => {
   const L = await library(), cfg = await readConfig();
-  return { ...L.aiEstimate(), hasKey: !!(await getApiKey()), chat: cfg.aiMode === 'chat' };
+  return { ...L.aiEstimate(force === true), hasKey: !!(await getApiKey()), chat: cfg.aiMode === 'chat' };
 });
-ipcMain.handle('lib-ai-run', async (_e, level, similar) => {
+ipcMain.handle('lib-ai-run', async (_e, level, similar, force) => {
   const L = await library(), cfg = await readConfig();
   if (cfg.aiMode === 'chat') throw new Error('AI sort needs the Claude API: switch the AI mode in Settings.');
   const apiKey = await getApiKey();
   if (!apiKey) throw new Error('Add your Anthropic API key in Settings first.');
   const { callStructured } = require('./src/claude');
   const pairs = Array.isArray(similar) ? similar.filter(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'string' && /^[0-9a-f]{16}$/.test(x))).slice(0, 2000) : [];
-  return L.aiRun({ level: level === 'thorough' ? 'thorough' : 'quick', apiKey, call: callStructured, similar: pairs });
+  return L.aiRun({ level: level === 'thorough' ? 'thorough' : 'quick', apiKey, call: callStructured, similar: pairs, force: force === true });
 });
 ipcMain.handle('lib-ai-cancel', async () => { const L = await library(); L.aiCancel(); return true; });
 ipcMain.handle('lib-ai-forget', async () => { const L = await library(); await L.aiForget(); return true; });

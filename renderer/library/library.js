@@ -285,13 +285,16 @@ function aiSide(all, nav) {
   let h = `<h3>AI sort${A.sort ? ` <button class="linkbtn" data-aimenu="1" title="More">⋯</button>` : ''}</h3>`;
   if (A.progress) {
     const p = A.progress;
-    const txt = p.phase === 'look' ? `Looking at ${p.done.toLocaleString()} of ${p.total.toLocaleString()} files…` : p.phase === 'group' ? 'Grouping and sorting…' : 'Finishing…';
-    return h + `<div class="aibox"><div>${txt}</div>${p.phase === 'look' && p.total ? `<span class="bx"><i style="width:${Math.round(100 * p.done / p.total)}%"></i></span>` : '<span class="spin" style="position:static"></span>'}
+    const txt = p.phase === 'look' ? `Looking at ${p.done.toLocaleString()} of ${p.total.toLocaleString()} files…` : p.phase === 'group' ? (p.total ? `Grouping and sorting: part ${Math.min(p.done + 1, p.total)} of ${p.total}…` : 'Grouping and sorting…') : 'Finishing…';
+    return h + `<div class="aibox"><div>${txt}</div>${p.total && p.phase !== 'done' ? `<span class="bx"><i style="width:${Math.round(100 * p.done / p.total)}%"></i></span>` : '<span class="spin" style="position:static"></span>'}
       <button class="btn small" data-aistop="1">Stop</button></div>`;
   }
+  if (!A.sort && A.looked) return h + `<div class="aibox"><p class="muted">Claude has looked at ${plural(A.looked, 'file')} (kept), but the grouping step didn’t finish${A.problem && A.problem.message ? `: ${esc(A.problem.message)}` : '.'}</p>
+    <button class="btn small primary" data-ai="1">✨ Finish grouping…</button></div>`;
   if (!A.sort) return h + `<div class="aibox"><p class="muted">Claude looks at every file's picture and name: finds the same design under different names or languages, translates names to English, and sorts everything into kinds of things.</p>
     <button class="btn small primary" data-ai="1">✨ AI sort…</button></div>`;
-  if (A.pending) h += `<div class="aibox"><button class="btn small" data-ai="1">✨ Sort ${plural(A.pending, 'new file')}…</button></div>`;
+  if (A.problem && A.problem.unsorted) h += `<div class="aibox"><p class="muted">${plural(A.problem.unsorted, 'file isn’t', 'files aren’t')} grouped yet: the last try failed${A.problem.message ? ` (${esc(A.problem.message)})` : ''}.</p><button class="btn small" data-ai="1">✨ Try again…</button></div>`;
+  else if (A.pending) h += `<div class="aibox"><button class="btn small" data-ai="1">✨ Sort ${plural(A.pending, 'new file')}…</button></div>`;
   h += `<label class="aitoggle"><input type="checkbox" data-english="1" ${V.english ? 'checked' : ''}> English names</label>`;
   const cats = new Map();
   for (const k of A.sort.kinds) (cats.get(k.category) || cats.set(k.category, []).get(k.category)).push(k);
@@ -345,12 +348,27 @@ async function similarPairs() {
   return pairs.slice(0, 2000);
 }
 
+const aiCost = (u) => (u < 0.05 ? 'under $0.05' : `about $${u.toFixed(2)}`);
+// everything was looked at already: only the (text-only) grouping step is asked, the same for Quick and Thorough
+function aiGroupDialog(est) {
+  return new Promise((resolve) => {
+    const d = document.createElement('dialog'); d.className = 'aidlg';
+    const g = est.thorough;
+    d.innerHTML = `<form method="dialog"><h3>✨ AI sort</h3>
+      <p>Claude has already looked at all ${plural(g.total, 'file')}; those results are kept and aren’t paid for again.</p>
+      <p>This run only groups and sorts ${g.group === g.total ? 'them' : `the ${plural(g.group, 'file')} whose part changed or wasn’t finished`}, in parts by category: ${aiCost(g.usd)} (Claude Sonnet, text only).</p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn" value="">Cancel</button><button class="btn primary" value="thorough">Group and sort</button></div></form>`;
+    document.body.append(d);
+    d.addEventListener('close', () => { resolve(d.returnValue || null); d.remove(); });
+    d.showModal();
+  });
+}
 function aiDialog(est) {
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'aidlg';
     const q = est.quick, t = est.thorough;
-    const cost = (u) => (u < 0.05 ? 'under $0.05' : `about $${u.toFixed(2)}`);
+    const cost = aiCost;
     d.innerHTML = `<form method="dialog"><h3>✨ AI sort</h3>
       <p>Claude looks at the picture and name of ${q.look === q.total ? plural(q.total, 'file') : `${plural(q.look, 'new or changed file')} (${q.total.toLocaleString()} in all)`}, then:</p>
       <ul><li>groups the same design even when names differ, are in another language, or the pictures are from another angle;</li>
@@ -371,21 +389,28 @@ function notice(title, text) {
   d.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3><p>${esc(text)}</p><div style="display:flex;justify-content:flex-end"><button class="btn primary" value="ok">OK</button></div></form>`;
   document.body.append(d); d.addEventListener('close', () => d.remove()); d.showModal();
 }
-async function aiStart() {
-  const est = await guard(lib.aiEstimate());
+async function aiStart(force = false) {
+  const est = await guard(lib.aiEstimate(force));
   if (!est) return;
   if (est.chat) return notice('AI sort needs the Claude API', 'AI mode is set to “Claude chat” in Settings. AI sort sends many small requests, so it needs an Anthropic API key: switch the AI mode in the main window’s Settings.');
   if (!est.hasKey) return notice('Add your API key first', 'AI sort uses your Anthropic API key. Add it in the main window’s Settings, then try again.');
   if (!est.quick.total) return notice('Nothing to sort yet', 'Wait until the library has read your files.');
-  const level = await aiDialog(est);
+  if (!est.quick.look && !est.quick.group) {   // nothing new and every part's answer is kept
+    if (D.ai && D.ai.sort) { $('mode').value = 'ai'; lib.user({ mode: 'ai' }); toast('Nothing new to sort: showing the AI groups.'); return; }
+  }
+  const level = est.quick.look ? await aiDialog(est) : await aiGroupDialog(est);
   if (!level) return;
   toast('Comparing pictures…', 60000);
   const pairs = await similarPairs();
   toast('AI sort started. You can keep using the library.');
-  const r = await guard(lib.aiRun(level, pairs));
-  if (!r) return;
-  if (r.cancelled) toast('AI sort stopped. What it had looked at is kept.');
-  else { toast(`AI sort done: ${plural(r.groups, 'group')}, ${plural(r.kinds, 'kind')} of things${r.failed ? ` (${plural(r.failed, 'file')} couldn’t be looked at: run it again later)` : ''}.`, 7000); }
+  let r;
+  try { r = await lib.aiRun(level, pairs, force); } catch (e) {
+    const msg = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    return notice('AI sort didn’t finish', `${msg}\n\nWhat Claude found about each file is kept, so trying again won’t pay for that part again.`);
+  }
+  if (r.cancelled) toast('AI sort stopped. What it had found so far is kept.', 6000);
+  else if (r.unsorted || r.failed) notice('AI sort partly done', `${plural(r.groups, 'group')} and ${plural(r.kinds, 'kind')} of things are ready.${r.failed ? ` ${plural(r.failed, 'file')} couldn’t be looked at.` : ''}${r.unsorted ? ` ${plural(r.unsorted, 'file isn’t', 'files aren’t')} grouped yet.` : ''}${r.problem ? ` (${r.problem})` : ''} Use “Try again” in the AI sort panel later: only the unfinished part is asked again.`);
+  else toast(`AI sort done: ${plural(r.groups, 'group')}, ${plural(r.kinds, 'kind')} of things.`, 7000);
 }
 
 async function renderFirstRun() {
@@ -539,7 +564,7 @@ document.addEventListener('click', async (e) => {
   if (d.aimenu) {
     e.stopPropagation();
     const r = t.getBoundingClientRect();
-    menu(r.left, r.bottom, [['Sort again…', () => aiStart()], ['Forget the AI results', async () => { await guard(lib.aiForget()); if (/^(kind|cat):/.test(V.nav)) V.nav = 'all'; toast('AI results forgotten.'); }]]);
+    menu(r.left, r.bottom, [['Sort again…', () => aiStart(true)], ['Forget the AI results', async () => { await guard(lib.aiForget()); if (/^(kind|cat):/.test(V.nav)) V.nav = 'all'; toast('AI results forgotten.'); }]]);
     return;
   }
   if (d.cat && e.target.closest('.ic')) { if (V.cats.has(d.cat)) V.cats.delete(d.cat); else V.cats.add(d.cat); savePref(); renderSide(); return; }

@@ -158,9 +158,9 @@ function buildUserContent(p) {
   return content;
 }
 
-async function callApi(apiKey, body) {
+async function callApi(apiKey, body, signal) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify(body),
   });
@@ -170,17 +170,19 @@ async function callApi(apiKey, body) {
 }
 
 // One structured-output request with automatic retries (schema too complex, rate limits, cut-off or invalid answers).
-async function callStructured({ apiKey, model, system, content, schema, schemaNoEnum }) {
+// cutoffFails: a cut-off answer throws at once (err.cutoff) instead of retrying with more room, so the caller can split the work.
+async function callStructured({ apiKey, model, system, content, schema, schemaNoEnum, maxTokens = 16000, cutoffFails = false, signal }) {
   if (!apiKey) throw new Error('Add your Anthropic API key in Settings first.');
-  let useEnum = true, maxTokens = 16000, out = null, lastProblem = '';
+  let useEnum = true, out = null, lastProblem = '';
   for (let attempt = 0; attempt < 3 && !out; attempt++) {
+    if (signal && signal.aborted) throw Object.assign(new Error('Stopped.'), { stopped: true });
     const b = {
       model, max_tokens: maxTokens,
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
       output_config: { format: { type: 'json_schema', schema: useEnum ? schema : (schemaNoEnum || schema) } },
       messages: [{ role: 'user', content }],
     };
-    const { res, data, msg } = await callApi(apiKey, b);
+    const { res, data, msg } = await callApi(apiKey, b, signal);
     if (res.status === 400 && useEnum && schemaNoEnum && /schema|grammar|complex|compil/i.test(msg)) { useEnum = false; continue; }
     if (res.status === 429 || res.status === 529 || res.status >= 500) { lastProblem = msg; await new Promise(r => setTimeout(r, 4000 * (attempt + 1))); continue; }
     if (!res.ok) {
@@ -190,6 +192,7 @@ async function callStructured({ apiKey, model, system, content, schema, schemaNo
       throw new Error(`Claude request failed: ${msg}`);
     }
     if (data.stop_reason === 'refusal') throw new Error('Claude declined this request. Try rewording it.');
+    if (data.stop_reason === 'max_tokens' && cutoffFails) throw Object.assign(new Error('The answer was too long and was cut off.'), { cutoff: true });
     if (data.stop_reason === 'max_tokens') { lastProblem = 'the answer was cut off'; maxTokens = 32000; continue; }
     const text = (data.content || []).filter(x => x.type === 'text').map(x => x.text).join('');
     try { out = JSON.parse(text); } catch { lastProblem = 'the answer wasn’t valid JSON'; }

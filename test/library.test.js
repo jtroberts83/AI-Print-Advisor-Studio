@@ -171,8 +171,10 @@ test('library AI sort: looks at new files only, reads the groups and kinds back,
       const n = a.content.filter(c => c.type === 'text' && /^File \d+:/.test(c.text)).length;
       return { files: Array.from({ length: n }, (_, k) => ({ n: k + 1, englishName: k === 0 ? 'Print Head Holder V2' : 'Toolhead Service Station (PopCap)', nameLanguage: k === 0 ? 'de' : 'en', whatItIs: 'toolhead service station', looks: 'a tray with pads', category: '3D Printer Accessories' })) };
     }
-    return { groups: [{ name: 'Base Plate Cleaner', members: [3, 4, 99] }, { name: 'Lonely', members: [1] }],
-      kinds: [{ name: 'Toolhead Service Stations', category: '3D Printer Accessories', members: [1, 2] }, { name: 'Bed Cleaners', category: '3D Printer Accessories', members: [3, 4, 1] }] };
+    const t = a.content[0].text, num = (name) => +t.split('\n').find(l => l.includes(name)).split(' | ')[0];
+    const [h, p, w, g] = ['halter', '(PopCap).3mf', 'White Gridfinity', 'petg v2'].map(num);
+    return { groups: [{ name: 'Base Plate Cleaner', members: [w, g, 99] }, { name: 'Lonely', members: [h] }],
+      kinds: [{ name: 'Toolhead Service Stations', category: '3D Printer Accessories', members: [h, p] }, { name: 'Bed Cleaners', category: '3D Printer Accessories', members: [w, g, h] }] };
   };
   const est = A.estimate(items, store, 'quick');
   assert.strictEqual(est.look, 3);
@@ -187,16 +189,63 @@ test('library AI sort: looks at new files only, reads the groups and kinds back,
   assert.strictEqual(store.files.aaaaaaaaaaaaaaaa.lang, 'de');
   const grp = calls[calls.length - 1];
   assert.strictEqual(grp.model, 'claude-sonnet-5-5');
-  assert.match(grp.content[0].text, /look almost the same[^\n]*3-4/);
-  assert.deepStrictEqual(store.sort.groups, [{ name: 'Base Plate Cleaner', ids: ['cccccccccccccccc', 'dddddddddddddddd'] }]);
+  const gt = grp.content[0].text, nOf = (name) => gt.split('\n').find(l => l.includes(name)).split(' | ')[0];
+  assert.ok(gt.includes(`look almost the same (shape compared after cropping and scaling, so they may still differ in detail): ${nOf('White Gridfinity')}-${nOf('petg v2')}`));
+  assert.deepStrictEqual(store.sort.groups.map(x => [x.name, x.ids.sort()]), [['Base Plate Cleaner', ['cccccccccccccccc', 'dddddddddddddddd']]]);
   const bed = store.sort.kinds.find(k => k.name === 'Bed Cleaners');
-  assert.deepStrictEqual(bed.ids, ['cccccccccccccccc', 'dddddddddddddddd']);   // a file is in one kind only
+  assert.deepStrictEqual(bed.ids.sort(), ['cccccccccccccccc', 'dddddddddddddddd']);   // a file is in one kind only
   // AI groups mode, with the user's own changes on top
   const g = G.buildGroups(items, { mode: 'ai', aiGroups: store.sort.groups, overrides: { detach: [], join: [['C:\\D\\halter-druckkopf v2.stl', 'C:\\D\\Toolhead Service Station (PopCap).3mf']], names: {} } });
   assert.deepStrictEqual(g.map(x => [x.name, x.members.length]).sort(), [['Base Plate Cleaner', 2], ['halter-druckkopf v2', 2]]);
-  // a second run only re-groups
+  // a second run asks nothing: every file was looked at and the grouping answer is kept
   calls.length = 0;
+  assert.deepStrictEqual([A.estimate(items, store, 'quick').look, A.estimate(items, store, 'quick').group, A.estimate(items, store, 'quick', { force: true }).group], [0, 0, 4]);
   await A.run({ items, store, level: 'quick', apiKey: 'test', call, thumbs: dir });
+  assert.strictEqual(calls.length, 0);
+  assert.strictEqual(store.sort.groups.length, 1);
+  // "Sort again" regroups
+  await A.run({ items, store, level: 'quick', apiKey: 'test', call, thumbs: dir, force: true });
   assert.strictEqual(calls.length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('library AI sort: a big library is grouped in parts; a cut-off answer splits the part, a failed part is kept for later', async () => {
+  const A = require('../src/library/ai');
+  const store = A.blank(), items = [];
+  for (let k = 0; k < 700; k++) {
+    const id = k.toString(16).padStart(16, '0');
+    items.push({ id, path: `C:\\D\\f${k}.stl`, root: 'C:\\D', size: 1, mtime: 1, hash: 'h' + id, st: 'ok', info: {} });
+    store.files[id] = { sig: 'h' + id, en: `Thing ${k}`, lang: 'en', what: 'thing', looks: 'a thing', category: k < 450 ? 'Toys & Games' : (k < 696 ? 'Garden' : `Tiny ${k}`), model: 'claude-haiku-5-5' };
+  }
+  const sizes = [];
+  let failGarden = true;
+  const call = async (a) => {
+    assert.strictEqual(a.cutoffFails, true);
+    const lines = a.content[0].text.split('\n').filter(l => / \| /.test(l));
+    sizes.push(lines.length);
+    if (lines.length > 120) throw Object.assign(new Error('cut off'), { cutoff: true });
+    if (failGarden && lines[0].includes('Garden')) throw new Error('Claude request failed: overloaded');
+    return { groups: [{ name: 'Pair', members: [1, 2] }], kinds: [{ name: 'Things', category: 'Stuff', members: lines.map((_, i) => i + 1) }] };
+  };
+  const parts = A.parts(items, store);
+  assert.ok(parts.every(p => p.rows.length <= A.PART));
+  assert.strictEqual(parts.reduce((t, p) => t + p.rows.length, 0), 700);
+  assert.ok(parts.some(p => p.rows.some(r => store.files[r.id].category === 'Tiny 696') && p.rows.some(r => store.files[r.id].category === 'Tiny 699')));   // small categories share a part
+  const r = await A.run({ items, store, apiKey: 'test', call, thumbs: os.tmpdir() });
+  assert.ok(sizes.some(n => n > 120) && sizes.every(n => n <= 200));
+  assert.strictEqual(r.unsorted, 246);                      // the Garden part failed ...
+  assert.ok(store.sort && store.problem && store.problem.unsorted === 246);
+  assert.strictEqual(store.sort.kinds[0].ids.length, 454);  // ... the rest is sorted
+  // the next run asks only the failed part
+  failGarden = false; sizes.length = 0;
+  assert.strictEqual(A.estimate(items, store, 'quick').group, 246);
+  const r2 = await A.run({ items, store, apiKey: 'test', call, thumbs: os.tmpdir() });
+  assert.ok(sizes.every(n => n <= 123) && sizes.length >= 2);
+  assert.strictEqual(r2.unsorted, 0);
+  assert.strictEqual(store.problem, null);
+  assert.strictEqual(store.sort.kinds[0].ids.length, 700);
+  // Stop aborts at once
+  const ac = new AbortController(); ac.abort();
+  const r3 = await A.run({ items, store, apiKey: 'test', call, thumbs: os.tmpdir(), signal: ac.signal, force: true });
+  assert.ok(r3.cancelled);
 });
