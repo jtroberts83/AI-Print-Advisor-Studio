@@ -1230,6 +1230,7 @@ async function maybeRestoreSession() {
   ]);
 }
 $('openBtn').onclick = () => openFile(api.choose3mf());
+if (api.libraryOpen) $('libraryBtn').onclick = () => api.libraryOpen(); else $('libraryBtn').hidden = true;
 $('browseBtn').onclick = () => openFile(api.choose3mf());
 api.onOpenFromOS(p => (/\.aipsession$/i.test(p) ? openSessionFile(p) : openFile(api.openPath(p))));
 const drop = $('dropZone');
@@ -1240,8 +1241,8 @@ window.addEventListener('drop', e => {
   // several models at once: batch convert them
   const many = [...e.dataTransfer.files].filter(x => /\.3mf$/i.test(x.name));
   if (many.length > 1) { openBatch(many.map(x => api.pathForFile(x))); return; }
-  const f = [...e.dataTransfer.files].find(x => /\.(3mf|aipsession)$/i.test(x.name));
-  if (!f) { toast('That isn’t a .3mf model or a saved session. Drop a .3mf file, or an .aipsession file to reopen a session.', 5000); return; }
+  const f = [...e.dataTransfer.files].find(x => /\.(3mf|stl|aipsession)$/i.test(x.name));
+  if (!f) { toast('That isn’t a .3mf or .stl model or a saved session. Drop a .3mf or .stl file, or an .aipsession file to reopen a session.', 5000); return; }
   if (/\.aipsession$/i.test(f.name)) openSessionFile(api.pathForFile(f));
   else openFile(api.openPath(api.pathForFile(f)));
 });

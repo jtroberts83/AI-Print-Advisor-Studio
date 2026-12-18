@@ -16,9 +16,21 @@ const { decode: decodePaint, states: paintStates, subdivide: subdividePaint } = 
 const { parseMixes, expand: expandMix } = require('./mixed');
 
 // ---------- small XML helpers (regex-based: model files can be 100+ MB) ----------
+const ATTR_RE = new Map();   // one compiled pattern per attribute name (millions of vertices go through here)
 function attr(str, name) {
-  const m = new RegExp(`(?:^|\\s)${name.replace(':', '\\:')}="([^"]*)"`).exec(str);
+  let re = ATTR_RE.get(name);
+  if (!re) { re = new RegExp(`(?:^|\\s)${name.replace(':', '\\:')}="([^"]*)"`); ATTR_RE.set(name, re); }
+  const m = re.exec(str);
   return m ? m[1] : null;
+}
+// the same, without a regular expression: for vertex and triangle tags
+function attrFast(a, name) {
+  const key = name + '="';
+  let i = a.indexOf(key);
+  while (i > 0) { const c = a.charCodeAt(i - 1); if (c === 32 || c === 9 || c === 10 || c === 13) break; i = a.indexOf(key, i + 1); }
+  if (i < 0) return null;
+  const s = i + key.length, e = a.indexOf('"', s);
+  return e < 0 ? null : a.slice(s, e);
 }
 function metadataMap(block) {
   const out = {};
@@ -95,7 +107,7 @@ function parseMesh(body) {
   let m;
   while ((m = vre.exec(body))) {
     const a = m[1];
-    vx.push(+attr(a, 'x'), +attr(a, 'y'), +attr(a, 'z'));
+    vx.push(+attrFast(a, 'x'), +attrFast(a, 'y'), +attrFast(a, 'z'));
   }
   const tri = [];
   let painted = 0;
@@ -104,7 +116,7 @@ function parseMesh(body) {
   const pre = /(?:^|\s)(?:paint_color|(?:\w+:)?mmu_segmentation)="([0-9A-Fa-f]+)"/;
   while ((m = tre.exec(body))) {
     const a = m[1];
-    tri.push(+attr(a, 'v1'), +attr(a, 'v2'), +attr(a, 'v3'));
+    tri.push(+attrFast(a, 'v1'), +attrFast(a, 'v2'), +attrFast(a, 'v3'));
     if (a.includes('paint_color=') || a.includes('mmu_segmentation=')) {
       painted++;
       const pm = pre.exec(a);
@@ -169,9 +181,9 @@ function parseModelBytes(bytes) {
     else if (tag === 'object') {
       if (close) finish();
       else { finish(); cur = { id: attr(a, 'id'), name: attr(a, 'name'), type: attr(a, 'type') || 'model', vx: [], tri: [], paint: [], painted: 0, components: [] }; }
-    } else if (tag === 'vertex' && cur) cur.vx.push(+attr(a, 'x'), +attr(a, 'y'), +attr(a, 'z'));
+    } else if (tag === 'vertex' && cur) cur.vx.push(+attrFast(a, 'x'), +attrFast(a, 'y'), +attrFast(a, 'z'));
     else if (tag === 'triangle' && cur) {
-      cur.tri.push(+attr(a, 'v1'), +attr(a, 'v2'), +attr(a, 'v3'));
+      cur.tri.push(+attrFast(a, 'v1'), +attrFast(a, 'v2'), +attrFast(a, 'v3'));
       if (a.includes('paint_color=') || a.includes('mmu_segmentation=')) { cur.painted++; const pm = pre.exec(a); if (pm) cur.paint[cur.tri.length / 3 - 1] = pm[1]; }
     } else if (tag === 'component' && cur && !close) cur.components.push({ objectid: attr(a, 'objectid'), path: attr(a, 'p:path') || attr(a, 'path'), transform: parseTransform(attr(a, 'transform')) });
     else if (tag === 'build') inBuild = !close;
@@ -841,4 +853,4 @@ function plateFilaments(project) {
   });
 }
 
-module.exports = { plateFilaments, clusterTris, plateMembership, load3mf, analyzePlate, settingsSummary, writeModified, buildPresets, applyChanges, compose, parseTransform, setBuildTransforms, rotationAbout, parseModelBytes, BIG_MODEL_BYTES };
+module.exports = { parseSliceInfo, parseModelSettings, dominantState, plateFilaments, clusterTris, plateMembership, load3mf, analyzePlate, settingsSummary, writeModified, buildPresets, applyChanges, compose, parseTransform, setBuildTransforms, rotationAbout, parseModelBytes, BIG_MODEL_BYTES };

@@ -1,0 +1,131 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const JSZip = require('jszip');
+const N = require('../src/library/names');
+const G = require('../src/library/group');
+const P = require('../src/library/parse');
+
+// a binary STL of a box w x d x h
+function boxStl(w, d, h) {
+  const v = [[0, 0, 0], [w, 0, 0], [w, d, 0], [0, d, 0], [0, 0, h], [w, 0, h], [w, d, h], [0, d, h]];
+  const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const b = Buffer.alloc(84 + f.length * 50);
+  b.writeUInt32LE(f.length, 80);
+  f.forEach((t, i) => t.forEach((vi, k) => v[vi].forEach((x, a) => b.writeFloatLE(x, 84 + i * 50 + 12 + k * 12 + a * 4))));
+  return b;
+}
+
+test('library names: readable names, copies and the similar-name key', () => {
+  assert.strictEqual(N.kindOf('a/b/Thing.gcode.3mf'), 'gcode3mf');
+  assert.strictEqual(N.kindOf('x.STL'), 'stl');
+  assert.strictEqual(N.kindOf('x.zip'), null);
+  assert.strictEqual(N.displayName('Basketball+Clicker.3mf'), 'Basketball Clicker');
+  assert.strictEqual(N.displayName('Meshy_AI_Geometric_Bear_20261008_generate.3mf'), 'Geometric Bear');
+  assert.strictEqual(N.displayName('BIQU_PopStation (advisor).3mf'), 'BIQU PopStation');
+  assert.strictEqual(N.copyStrip('Dragon (2) - Copy'), 'Dragon');
+  assert.strictEqual(N.groupKey('Back port tube v2 1 dots - PETG.stl'), 'back port tube');
+  assert.strictEqual(N.groupKey('Back port tube v3b - 1 dot (PETG + TPU fins).3mf'), 'back port tube');
+  assert.strictEqual(N.groupKey('Baby+Katze+–+dekoratives+Voronoi-Design+Sitzend.3mf'), 'baby katze');
+  // names that say nothing about the model are never grouped by name
+  assert.strictEqual(N.groupKey('Meshy_AI_multi_color (7).3mf'), null);
+  assert.strictEqual(N.groupKey('1 (1).3mf'), null);
+  assert.strictEqual(N.groupKey('1e8c80397ab49f350c750ef4e4590b01d11faffaf2adbd5b0bf8faba5158384c.3mf'), null);
+  assert.strictEqual(N.jobStem('C:/x/Pink Vase_plate_1.gcode'), 'pink vase');
+});
+
+test('library groups: folders, zips, similar names, other formats and the user\'s changes', () => {
+  const R = 'C:\\D';
+  const it = (id, p, extra = {}) => { const dir = p.slice(0, p.lastIndexOf('\\')); return { id, path: p, dir, root: R, kind: N.kindOf(p), key: N.groupKey(p), size: 1, ...extra }; };
+  const items = [
+    it('a', 'C:\\D\\Dragon v2.3mf'), it('b', 'C:\\D\\Dragon - head.stl'), it('c', 'C:\\D\\Owl.3mf'),
+    it('d', 'C:\\D\\Owl_plate_1.gcode'), it('e', 'C:\\D\\Bracket\\files\\left.stl'), it('f', 'C:\\D\\Bracket\\files\\right.stl'),
+    it('g', 'C:\\D\\Turtle.3mf', { links: ['Turtle Tan.stl'] }), it('h', 'C:\\D\\Turtle Tan.stl'),
+    it('m1', 'C:\\D\\Meshy_AI_multi_color (1).3mf'), it('m2', 'C:\\D\\Meshy_AI_multi_color (2).3mf'),
+    { ...it('z1', 'C:\\D\\pack.zip::a.stl'), zip: 'C:\\D\\pack.zip', dir: 'C:\\D' }, { ...it('z2', 'C:\\D\\pack.zip::b.stl'), zip: 'C:\\D\\pack.zip', dir: 'C:\\D' },
+  ];
+  const groups = G.buildGroups(items);
+  const of = (id) => (groups.find(g => g.members.includes(id)) || { members: [id] }).members.sort().join(',');
+  assert.strictEqual(of('a'), 'a,b');            // similar names
+  assert.strictEqual(of('c'), 'c,d');            // the G-code sliced from the project
+  assert.strictEqual(of('e'), 'e,f');            // one folder
+  assert.strictEqual(groups.find(g => g.members.includes('e')).name, 'Bracket');   // "files" takes the parent folder's name
+  assert.strictEqual(of('g'), 'g,h');            // an STL used in the project
+  assert.strictEqual(of('m1'), 'm1');            // Meshy's numbered downloads stay apart
+  assert.strictEqual(of('z1'), 'z1,z2');         // one zip
+  assert.strictEqual(groups.find(g => g.members.includes('z1')).name, 'pack');
+  const g2 = G.buildGroups(items, { overrides: { detach: ['C:\\D\\Dragon - head.stl'], join: [['C:\\D\\Meshy_AI_multi_color (1).3mf', 'C:\\D\\Owl.3mf']], names: {} } });
+  const of2 = (id) => (g2.find(g => g.members.includes(id)) || { members: [id] }).members.sort().join(',');
+  assert.strictEqual(of2('b'), 'b');
+  assert.strictEqual(of2('m1'), 'c,d,m1');
+  assert.deepStrictEqual(G.buildGroups(items, { mode: 'none' }), []);
+});
+
+test('library duplicates: same bytes, or the same mesh in different files, never by name', () => {
+  const items = [
+    { id: '1', hash: 'h1', fp: 'f1', size: 100, kind: '3mf' }, { id: '2', hash: 'h1', fp: 'f1', size: 100, kind: '3mf' },
+    { id: '3', hash: 'h3', fp: 'f1', size: 50, kind: 'stl' }, { id: '4', hash: 'h4', fp: 'f4', size: 10, kind: '3mf' },
+    { id: '5', hash: 'h5', fp: 'f5', size: 10, kind: '3mf' },   // same name as 4 would make no difference
+  ];
+  const d = G.findDuplicates(items);
+  assert.deepStrictEqual(d.exact.map(s => s.items), [['1', '2']]);
+  assert.strictEqual(d.reclaim, 100);
+  assert.deepStrictEqual(d.model.map(s => s.items), [['1', '2', '3']]);
+});
+
+test('library printed marks: from the app\'s own send records and from printer file names', () => {
+  const items = [{ id: 'a', path: 'C:\\D\\Owl.3mf', kind: '3mf' }, { id: 'b', path: 'C:\\D\\Fox_plate_1.gcode', kind: 'gcode' }, { id: 'c', path: 'C:\\D\\Fox.stl', kind: 'stl' }];
+  const jobs = [
+    { filename: 'Owl print.gcode', end_time: 200, status: 'completed', run: { modelPath: 'C:\\temp\\x.gcode', source: 'Owl.3mf' } },
+    { filename: 'Fox_plate_1.gcode', end_time: 100, status: 'cancelled' }, { filename: 'Fox_plate_1.gcode', end_time: 300, status: 'completed' },
+  ];
+  const m = G.printedMap(items, jobs);
+  assert.deepStrictEqual(m.a, { count: 1, last: 200000, lastStatus: 'completed' });
+  assert.deepStrictEqual(m.b, { count: 2, last: 300000, lastStatus: 'completed' });
+  assert.strictEqual(m.c, undefined);
+});
+
+test('library files: STL facts, the same fingerprint in its 3MF, zip contents and G-code pictures', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lib-'));
+  try {
+    const stl = boxStl(20, 10, 5);
+    fs.writeFileSync(path.join(dir, 'box.stl'), stl);
+    const a = await P.parseFile({ path: path.join(dir, 'box.stl') });
+    assert.deepStrictEqual(a.info.dims, [20, 10, 5]);
+    assert.strictEqual(a.info.tris, 12);
+    assert.ok(a.mesh && a.mesh.pos.length === 12 * 9);
+    // the STL turned into a 3MF (as "Load into the Advisor" does) has the same fingerprint, different bytes
+    fs.writeFileSync(path.join(dir, 'box.3mf'), await P.stlTo3mf(stl, 'box.stl'));
+    const b = await P.parseFile({ path: path.join(dir, 'box.3mf') });
+    assert.strictEqual(b.fp, a.fp);
+    assert.notStrictEqual(b.hash, a.hash);
+    assert.deepStrictEqual(b.info.plates.length, 1);
+    assert.deepStrictEqual(b.links, ['box.stl']);
+    const c = await P.parseFile({ path: path.join(dir, 'box.stl') });
+    assert.strictEqual(c.hash, a.hash);
+    const other = await P.parseFile({ path: (fs.writeFileSync(path.join(dir, 'b2.stl'), boxStl(20, 10, 6)), path.join(dir, 'b2.stl')) });
+    assert.notStrictEqual(other.fp, a.fp);
+    // zip: listed from its table of contents, read by entry
+    const z = new JSZip();
+    z.file('files/box.stl', stl); z.file('readme.txt', 'hi'); z.file('sub/', null, { dir: true });
+    fs.writeFileSync(path.join(dir, 'pack.zip'), await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+    const ents = await P.zipEntries(path.join(dir, 'pack.zip'));
+    assert.deepStrictEqual(ents.map(e => [e.name, e.size]), [['files/box.stl', stl.length], ['readme.txt', 2]]);
+    const d = await P.parseFile({ path: path.join(dir, 'pack.zip'), zip: path.join(dir, 'pack.zip'), entry: 'files/box.stl' });
+    assert.strictEqual(d.fp, a.fp);
+    P.dropZip();
+    // G-code: the biggest embedded picture, time, weight and the filaments used
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const b64 = png.toString('base64');
+    const g = `; generated by Snapmaker Orca 2.4.1 on 2026-12-01\n; thumbnail begin 48x48 ${b64.length}\n; ${b64}\n; thumbnail end\n; thumbnail begin 300x300 ${b64.length}\n; ${b64}\n; thumbnail end\n; estimated printing time (normal mode) = 1h 2m 3s\n; total filament used [g] = 12.5\n; filament used [g] = 12.5, 0\n; filament_type = PLA;PETG\n; filament_colour = #FF0000;#00FF00\n; printer_settings_id = Snapmaker U1 (0.4 nozzle)\nG1 X1\n`;
+    fs.writeFileSync(path.join(dir, 'x.gcode'), g);
+    const e = await P.parseFile({ path: path.join(dir, 'x.gcode') });
+    assert.strictEqual(e.cover.data.toString('hex'), png.toString('hex'));
+    assert.strictEqual(e.info.time, 3723);
+    assert.strictEqual(e.info.grams, 12.5);
+    assert.deepStrictEqual(e.info.filaments.map(f => [f.type, f.color]), [['PLA', '#FF0000']]);
+    assert.strictEqual(e.info.printer, 'Snapmaker U1 (0.4 nozzle)');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

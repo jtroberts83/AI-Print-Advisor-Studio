@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'">
+  <title>Prints Library</title>
+  <link rel="stylesheet" href="library.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Prints Library</h1>
+    <input type="search" id="q" placeholder="Search names, objects, designers, notes…" aria-label="Search">
+    <div class="chips" id="types" role="group" aria-label="File types">
+      <button class="chip on" data-t="3mf" aria-pressed="true">3MF</button>
+      <button class="chip on" data-t="stl" aria-pressed="true">STL</button>
+      <button class="chip on" data-t="gcode" aria-pressed="true">G-code</button>
+    </div>
+    <label>Sort
+      <select id="sort">
+        <option value="mtime">Date modified</option>
+        <option value="birth">Date created</option>
+        <option value="name">Name</option>
+        <option value="size">File size</option>
+        <option value="plates">Plates</option>
+        <option value="time">Print time</option>
+      </select></label>
+    <button class="btn icon" id="dir" title="Newest first / oldest first" aria-label="Sort direction">↓</button>
+    <label>Group
+      <select id="mode">
+        <option value="smart">Smart groups</option>
+        <option value="folder">By folder or zip</option>
+        <option value="name">By similar name</option>
+        <option value="none">No groups</option>
+      </select></label>
+    <label class="zoom" title="Card size"><span aria-hidden="true">▫</span><input type="range" id="zoom" min="150" max="340" step="10" value="210" aria-label="Card size"><span aria-hidden="true">◻</span></label>
+    <span class="progress" id="progress" role="status" aria-live="polite"></span>
+  </header>
+  <div class="shell">
+    <nav class="side" id="side" aria-label="Library"></nav>
+    <main class="main" id="main">
+      <div class="crumb" id="crumb"></div>
+      <div class="grid" id="grid"></div>
+      <div class="empty" id="empty" hidden></div>
+    </main>
+    <aside class="detail" id="detail" hidden aria-label="File details"></aside>
+  </div>
+  <div class="peek" id="peek" hidden><img alt=""><span></span></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="library.js"></script>
+</body>
+</html>

@@ -2,7 +2,7 @@
 
 Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? Start with the [user guide](USER-GUIDE.md); words like "overhang" are explained in its [glossary](USER-GUIDE.md#glossary).
 
-**Jump to:** [Check a model](#check-a-model-before-printing) · [AI recommendations](#ai-recommendations) · [Compare versions](#compare-versions) · [Save and print](#save-and-print) · [Color remix](#color-remix) · [Filament library](#filament-library) · [Print Monitor](#print-monitor) · [Print history](#print-history-and-troubleshooting) · [Costs, privacy and help](#costs-privacy-and-help)
+**Jump to:** [Check a model](#check-a-model-before-printing) · [AI recommendations](#ai-recommendations) · [Compare versions](#compare-versions) · [Save and print](#save-and-print) · [Color remix](#color-remix) · [Filament library](#filament-library) · [Print Monitor](#print-monitor) · [Print history](#print-history-and-troubleshooting) · [Prints Library](#prints-library) · [Costs, privacy and help](#costs-privacy-and-help)
 
 ## Check a model before printing
 
@@ -114,6 +114,16 @@ Everything AI 3D Print Advisor Studio can do, in one list. New to 3D printing? S
 <img src="images/23-print-stats.jpg" alt="Print stats" width="640">
 
 <img src="images/25-certificate.jpg" alt="A print certificate" width="560">
+
+## Prints Library
+
+- **Every print file in your folders in one place**: 3MF, STL, G-code and sliced .gcode.3mf files (also inside zips) from the folders you pick, without the other files. New and changed files show up by themselves.
+- **A real picture of each model**, drawn by the app in its filament colors (not just the last plate sliced), plus a **picture of every plate** for multi-plate files, with a plate count badge. Hover a plate to see it big; open **3D** to turn the model around.
+- **Groups of related files**: one download folder or zip, similar names ("Dragon v2", "Dragon - head"), an STL and the project that uses it, and the G-code sliced from a project. Generic names (like Meshy's numbered downloads) are never grouped by name. Drag cards together, take files out, or rename a group.
+- **Sort** by date modified or created, name, size, plates or print time; **search** names, objects, designers and notes; filter by type.
+- **Duplicates** without trusting file names: **exact copies** (same bytes, with the space they waste) and the **same model** in different files (same 3D shape, such as an STL and its 3MF). Nothing is deleted unless you choose Move to Recycle Bin.
+- **Favorites, notes, collections** (drag cards onto them) and a **✓ Printed** mark from your printers' history.
+- **Open in Snapmaker Orca or Bambu Studio, Load into the Advisor** (3MF and STL) or **Show in folder**.
 
 ## Costs, privacy and help
 

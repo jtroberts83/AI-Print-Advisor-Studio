@@ -24,7 +24,8 @@ This guide takes you from "I downloaded a model" to "it's printing", one step at
 14. [Models from MakerWorld (Bambu Lab files)](#14-models-from-makerworld-bambu-lab-files)
 15. [Keeping an eye on AI costs](#15-keeping-an-eye-on-ai-costs)
 16. [Watching your prints: the Print Monitor](#16-watching-your-prints-the-print-monitor)
-17. [Glossary](#glossary)
+17. [Your Prints Library](#17-your-prints-library)
+18. [Glossary](#glossary)
 
 ---
 
@@ -65,11 +66,11 @@ In **Settings**, pick **Free chatbot**. When you ask for advice, the app shows a
 
 ## 3. Open a model
 
-Drag a **`.3mf`** file onto the window, or click **Open 3MF**. Files from **MakerWorld**, **Printables** and **Snapmaker Orca** all work. Downloaded files are usually in your **Downloads** folder.
+Drag a **`.3mf`** or **`.stl`** file onto the window, click **Open 3MF**, or pick it in the [Prints Library](#17-your-prints-library). Files from **MakerWorld**, **Printables** and **Snapmaker Orca** all work. Downloaded files are usually in your **Downloads** folder.
 
 The model appears in the middle. **Drag** to turn it, **scroll** to zoom. Under it you'll see its size, how much of it overhangs, how much touches the bed, and more.
 
-> Only have an `.stl` file? Open it in Snapmaker Orca, save it as a project (`.3mf`), then open that here.
+> An `.stl` file opens as a project with one object and no slicer settings yet. Nothing is written next to the STL until you save.
 
 ---
 
@@ -517,6 +518,48 @@ Retries and failures that happened while the app wasn't running are still counte
 **On your phone**: with Phone access on, the phone page has **🖨 Printers**: the same Print Monitor.
 
 **Coming from U1 Studio?** Settings → Print monitor → **Bring over settings and photos from U1 Studio** (pick its `data` folder), then stop U1 Studio from starting with Windows so you don't get every alert twice.
+
+## 17. Your Prints Library
+
+Click **Library** at the top of the app. The Prints Library shows every 3D print file in the folders you choose: **3MF** projects, **STL** models, **G-code** and sliced **.gcode.3mf** files, including ones inside **zip** files. Nothing else from those folders shows up. Your files are never moved or changed.
+
+**First time:** pick your folders (Downloads, Documents and Desktop are suggested, or **Choose a folder…**). Subfolders are included. The library reads each file once and draws its picture. A big folder takes a few minutes; the bar at the top right shows how far along it is, and you can use the library meanwhile. After that it opens at once and picks up new, changed and deleted files by itself (**Rescan** forces it).
+
+**Each card shows:**
+
+- A **picture of the whole model** drawn by the app, in the filament colors. It doesn't show only the last plate sliced, like the file's own icon does.
+- For files with **several plates**, a **"4 plates" badge** and a **strip with a picture of each plate**. Hover a plate to see it big.
+- The type (**3MF**, **STL**, **G-code**), file size and date, the filament colors, and the print time and grams for sliced files.
+- **✓ Printed** when the file is in your printers' print history, and **☆** to make it a favorite.
+
+**Groups.** Related files sit together in one stacked card; click it to open the group. **Smart groups** (top bar) groups:
+
+- files in the same downloaded folder or zip;
+- files with similar names ("Dragon v2" and "Dragon - head");
+- an STL and the project that uses it, and the G-code sliced from a project.
+
+Names that say nothing about the model, like Meshy's "Meshy_AI_multi_color (7)", are never grouped by name. To change a group, drag a card onto another card to put them together, use **Take this file out of the group** in its details, or **Rename group**. You can also group **by folder or zip**, **by similar name**, or turn groups off.
+
+**Sort** by date modified, date created, name, file size, number of plates or print time (the arrow flips the order). **Search** looks in file names, object names, designers and your notes. The **3MF / STL / G-code** buttons show or hide each type.
+
+**Click a card** for its details:
+
+- **Pictures.** Click **Overview**, a plate, or **3D**. In 3D, drag to turn the model and scroll to zoom.
+- **Buttons.** **Open in Snapmaker Orca**, **Open in Bambu Studio** (when it's set up in Settings), **Load into the Advisor** (3MF and STL) and **Show in folder**. A file inside a zip is first extracted next to the zip, after you confirm.
+- **Facts.** Plates and their names, objects, filaments, print time, size, triangles, the printer it was set up for, designer, and the dates and location.
+- **History.** How often it was printed, and when last.
+- **Collections and notes.** Add it to your own collections (also by dragging cards onto a collection in the sidebar), and write notes.
+
+**Duplicates** (left side) lists two kinds:
+
+- **Exact copies**: the same bytes saved twice, with how much space removing the extras would free.
+- **Same model**: different files with exactly the same 3D shape, like a re-saved project, or an STL and the 3MF made from it.
+
+File names are never used for this, so Meshy's "multi_color (3)" and "multi_color (4)" only show up if they really are the same model. Nothing is removed unless you click **Move to Recycle Bin…** in a file's details and confirm.
+
+The left side also lists **Favorites**, **Printed**, **Not printed yet**, **Added in the last 30 days**, your **collections** and your **folders** (✕ stops showing a folder; it doesn't delete anything).
+
+---
 
 ## Words you don't know
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.81.0
+- **Prints Library** (**Library**, top of the app): every **3MF**, **STL**, **G-code** and sliced **.gcode.3mf** in the
+  folders you choose (subfolders and **zip files** too) as cards, without the other files in those folders.
+  - Each card has a **picture of the whole model** drawn in its filament colors, and for multi-plate files a
+    **"4 plates" badge** and a **picture of every plate** (hover to see it big).
+  - Cards also show the type, size, date, filament colors, print time and a **✓ Printed** mark from your printers'
+    history.
+  - **Related files are grouped**: one download folder or zip, similar names, an STL and the project that uses it, a
+    G-code and its project. Generic names like Meshy's numbered downloads are never grouped by name. Drag cards
+    together, take one out, or rename a group; or group by folder, by name, or not at all.
+  - **Sort** by date modified or created, name, size, plates or print time, and **search** names, objects, designers
+    and notes.
+  - **Details** on click: plate pictures, a **3D view**, objects, filaments, size, the printer it was set up for,
+    designer, how often it was printed, **notes**, **collections**, and **Open in Snapmaker Orca / Bambu Studio**,
+    **Load into the Advisor** and **Show in folder**. A file inside a zip is extracted next to the zip, after you
+    confirm.
+  - **Duplicates** are found by content, never by name: **exact copies** (same bytes, with the space you'd free) and
+    the **same model** in different files (same 3D shape, such as an STL and the 3MF made from it). Nothing is removed
+    unless you click Move to Recycle Bin and confirm.
+  - New, changed and deleted files are picked up by themselves.
+- **STL files open in the Advisor** (Open, drag and drop, or from the library) as a one-object project.
+- Large 3MF files open faster.
+
 ## 2.80.0
 - **Print again** (Print history): every finished, cancelled or failed print has **🔁 Print again…**. It reads the
   exact G-code from the printer the print ran on, checks it like a new print (fits the bed, heats the bed, no slicer

@@ -372,7 +372,9 @@ function fileFilaments(ps) {
 }
 
 async function openPath(p) {
-  const buf = await fs.readFile(p);
+  let buf = await fs.readFile(p);
+  // a plain STL opens as a one-object project (made in memory; nothing is written next to it)
+  if (/\.stl$/i.test(p)) buf = await require('./src/library/parse').stlTo3mf(buf, path.basename(p), getMachine().bed);
   S.original = await load3mf(buf);
   S.originalBuffer = buf; S.filePath = p; S.rotations = {}; S.lastSlices = {};
   S.originalHash = crypto.createHash('sha1').update(buf).digest('hex');
@@ -393,7 +395,7 @@ async function openPath(p) {
 }
 
 ipcMain.handle('choose-3mf', async () => { await S.ready;
-  const r = await dialog.showOpenDialog(win, { title: 'Open a 3MF file', filters: [{ name: '3MF project', extensions: ['3mf'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Open a 3MF file', filters: [{ name: '3MF project or STL model', extensions: ['3mf', 'stl'] }], properties: ['openFile'] });
   return r.canceled || !r.filePaths[0] ? null : openPath(r.filePaths[0]);
 });
 ipcMain.handle('open-path', async (_e, p) => { await S.ready; return openPath(p); });
@@ -2784,6 +2786,7 @@ function keepInTrayOnClose(w) {
     if (monitorWin && !monitorWin.isDestroyed()) monitorWin.close();
     if (reportWin && !reportWin.isDestroyed()) reportWin.close();
     if (statsWin && !statsWin.isDestroyed()) statsWin.close();
+    if (libWin && !libWin.isDestroyed()) libWin.close();
     if (!trayNoticeShown) {
       trayNoticeShown = true;
       Notes.desktop('Still watching your printers', 'AI 3D Print Advisor Studio keeps running in the tray (by the clock) for print alerts and the 99% photo. Right-click it to quit; change this in Settings → Print monitor.').catch(() => {});
@@ -3514,6 +3517,7 @@ ipcMain.handle('history-list', async () => { await S.ready;
   if (!printers.some(p => p.url)) return { configured: false, jobs: [], errors: [] };
   const { jobs, errors } = FAKE_PRINTER ? { jobs: JSON.parse(await fs.readFile(path.join(FAKE_PRINTER, 'jobs.json'), 'utf8')), errors: [] } : await fetchJobs(printers);
   S.lastJobs = S.printLog.decorate(jobs);
+  if (Lib) Lib.setJobs(S.lastJobs);
   thumbMiss.clear();
   return { configured: true, jobs: S.lastJobs, errors };
 });
@@ -3647,6 +3651,114 @@ function openStatsWindow() {
   statsWin.on('closed', () => { statsWin = null; });
 }
 ipcMain.handle('stats-open', () => { openStatsWindow(); return true; });
+// Prints Library (📚 Library): every 3MF, STL and G-code in the folders the user picks, with thumbnails, plates,
+// groups of related files, duplicates, favorites, notes and collections (src/library/*).
+let libWin = null, Lib = null;
+async function library() {
+  if (Lib) return Lib;
+  const { Library } = require('./src/library/library');
+  const cores = require('os').cpus().length;
+  Lib = await new Library(path.join(app.getPath('userData'), 'library'), { log: logLine, workers: Math.max(2, Math.min(4, Math.floor(cores / 4))) }).load();
+  Lib.on('update', (u) => { if (libWin && !libWin.isDestroyed()) libWin.webContents.send('lib-update', u); });
+  Lib.on('render', () => { if (libWin && !libWin.isDestroyed()) libWin.webContents.send('lib-render'); });
+  return Lib;
+}
+async function openLibraryWindow() {
+  if (libWin && !libWin.isDestroyed()) { if (libWin.isMinimized()) libWin.restore(); libWin.show(); libWin.focus(); return; }
+  const L = await library();
+  const { maximized, ...b } = savedBounds('library', 1400, 920);
+  libWin = new BrowserWindow({
+    ...b, minWidth: 760, minHeight: 520, title: 'Prints Library', backgroundColor: require('electron').nativeTheme.shouldUseDarkColors ? '#1B2128' : '#E6E9EC', autoHideMenuBar: true, icon: appIconPath,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
+  });
+  libWin.setMenuBarVisibility(false);
+  libWin.loadURL('app://bundle/renderer/library/index.html');
+  libWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  if (maximized) libWin.maximize();
+  rememberBounds('library', libWin);
+  libWin.on('closed', () => { libWin = null; L.stop(); });
+  L.start();
+  libJobs().catch(() => {});
+}
+// print history, for the "printed" marks (read-only, the same list Print history shows)
+async function libJobs() {
+  if (S.lastJobs) return Lib && Lib.setJobs(S.lastJobs);
+  const printers = await getPrinters();
+  if (!printers.some(p => p.url)) return;
+  const { jobs } = FAKE_PRINTER ? { jobs: JSON.parse(await fs.readFile(path.join(FAKE_PRINTER, 'jobs.json'), 'utf8')) } : await fetchJobs(printers);
+  S.lastJobs = S.printLog.decorate(jobs);
+  if (Lib) Lib.setJobs(S.lastJobs);
+}
+const libRec = (id) => { const r = Lib && Lib.byId(id); if (!r) throw new Error('That file is no longer in the library.'); return r; };
+// a file inside a zip is unpacked next to the zip (like Windows' Extract all) before a slicer or the advisor opens it
+async function libFile(r, purpose) {
+  if (!r.zip) return r.path;
+  const dir = path.join(path.dirname(r.zip), path.basename(r.zip, path.extname(r.zip)));
+  const dest = path.join(dir, ...r.entry.split('/').filter(x => x && x !== '..'));
+  if (fss.existsSync(dest) && (await fs.stat(dest)).size === r.size) return dest;
+  const c = await dialog.showMessageBox(libWin || win, { type: 'question', buttons: ['Extract', 'Cancel'], defaultId: 0, cancelId: 1,
+    title: 'Prints Library', message: `${path.basename(dest)} is inside ${path.basename(r.zip)}.`,
+    detail: `To ${purpose}, it's extracted to:\n${dest}\n\nThe zip itself isn't changed.` });
+  if (c.response !== 0) return null;
+  const { readEntry } = require('./src/library/parse');
+  await fs.mkdir(path.dirname(dest), { recursive: true });
+  await fs.writeFile(dest, await readEntry(r.zip, r.entry));
+  return dest;
+}
+ipcMain.handle('library-open', async () => { await S.ready; await openLibraryWindow(); return true; });
+ipcMain.handle('lib-view', async () => { const L = await library(); return L.view(); });
+ipcMain.handle('lib-suggest', () => {
+  const out = [];
+  for (const k of ['downloads', 'documents', 'desktop']) { try { const p = app.getPath(k); if (fss.existsSync(p)) out.push({ key: k, path: p }); } catch {} }
+  return out;
+});
+ipcMain.handle('lib-add-folder', async (_e, p) => {
+  const L = await library();
+  let list = p ? [p] : null;
+  if (!list) {
+    const r = await dialog.showOpenDialog(libWin || win, { title: 'Add a folder with 3D print files', properties: ['openDirectory', 'multiSelections'] });
+    if (r.canceled) return false;
+    list = r.filePaths;
+  }
+  for (const f of list) if (fss.existsSync(f)) await L.addFolder(f);
+  return true;
+});
+ipcMain.handle('lib-remove-folder', async (_e, p) => { const L = await library(); await L.removeFolder(p); return true; });
+ipcMain.handle('lib-rescan', async () => { const L = await library(); L.scan(); libJobs().catch(() => {}); return true; });
+ipcMain.handle('lib-next-render', async () => { const L = await library(); return L.nextRender(); });
+ipcMain.handle('lib-save-render', async (_e, id, data) => { const L = await library(); await L.saveRender(id, data || {}); return true; });
+ipcMain.handle('lib-mesh', async (_e, id) => { const L = await library(); return L.meshFor(id); });
+ipcMain.handle('lib-user', async (_e, patch) => { const L = await library(); return L.setUser(patch || {}); });
+ipcMain.handle('lib-open', async (_e, id, how) => { await S.ready;
+  const r = libRec(id);
+  if (how === 'folder') { shell.showItemInFolder(r.zip || r.path); return true; }
+  const file = await libFile(r, how === 'advisor' ? 'open it in the advisor' : 'open it in the slicer');
+  if (!file) return false;
+  if (how === 'advisor') {
+    if (!/\.(3mf|stl)$/i.test(file) || /\.gcode\.3mf$/i.test(file)) throw new Error('The advisor opens 3MF projects and STL models.');
+    revealMain(true); win.show(); if (win.isMinimized()) win.restore(); win.focus();
+    win.webContents.send('open-from-os', file);
+    return true;
+  }
+  const cfg = await readConfig();
+  const exe = how === 'bambu' ? cfg.bambuPath : (S.slicer && S.slicer.exe);
+  if (!exe || !fss.existsSync(exe)) throw new Error(how === 'bambu' ? 'Set the Bambu Studio location in Settings first.' : 'Set the Snapmaker Orca location in Settings first.');
+  const child = spawn(exe, [file], { detached: true, stdio: 'ignore', windowsHide: false, cwd: path.dirname(exe) });
+  child.on('error', () => {}); child.unref();
+  return true;
+});
+ipcMain.handle('lib-trash', async (_e, id) => {
+  const r = libRec(id);
+  if (r.zip) throw new Error('This file is inside a zip. Open the zip to remove it.');
+  const c = await dialog.showMessageBox(libWin || win, { type: 'warning', buttons: ['Move to Recycle Bin', 'Cancel'], defaultId: 1, cancelId: 1,
+    title: 'Prints Library', message: `Move ${path.basename(r.path)} to the Recycle Bin?`, detail: `${r.path}\n\nYou can restore it from the Recycle Bin.` });
+  if (c.response !== 0) return false;
+  await shell.trashItem(r.path);
+  Lib.scan();
+  return true;
+});
+ipcMain.handle('lib-settings', async () => { const cfg = await readConfig(); return { orca: !!(S.slicer && S.slicer.exe && fss.existsSync(S.slicer.exe)), bambu: !!(cfg.bambuPath && fss.existsSync(cfg.bambuPath)) }; });
+
 ipcMain.handle('stats-jobs', async (_e, limit) => { await S.ready;
   const printers = await getPrinters();
   if (!printers.some(p => p.url)) return { configured: false, jobs: [], errors: [] };
@@ -4287,6 +4399,11 @@ else {
       if (u.host === 'bundle' && u.pathname.startsWith('/api/monitor/')) return Monitor.handle(req);
       if (u.host === 'bundle' && u.pathname.startsWith('/api/tl/')) return tlServe(req, decodeURIComponent(u.pathname.slice(8)));
       if (u.host === 'bundle' && u.pathname.startsWith('/api/pfile/')) return pfileServe(decodeURIComponent(u.pathname.slice(11)));
+      if (u.host === 'bundle' && u.pathname.startsWith('/api/lib/')) {
+        const f = Lib && Lib.thumbFile(decodeURIComponent(u.pathname.slice(9)));
+        try { if (f) return new Response(await fs.readFile(f), { headers: { 'content-type': MIME[path.extname(f).toLowerCase()] || 'image/png', 'cache-control': 'no-cache' } }); } catch {}
+        return new Response('Not found', { status: 404 });
+      }
       const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
       // app://filament/images/<name>: product photos of the filament inventory, from the data folder
       const root = u.host === 'filament' ? Fil.imagesDir : __dirname;
@@ -4340,5 +4457,5 @@ else {
     if (!START_HIDDEN) setTimeout(() => revealMain(true), 90e3);   // never keep the window hidden behind a slow start
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => { Nfc.stop(); Phone.stop(); Monitor.stop(); if (tray) tray.destroy(); });
+  app.on('will-quit', () => { if (Lib) Lib.stop(); Nfc.stop(); Phone.stop(); Monitor.stop(); if (tray) tray.destroy(); });
 }
