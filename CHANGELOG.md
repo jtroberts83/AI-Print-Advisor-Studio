@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.81.2
+- Prints Library: **smarter groups**.
+  - A project that borrows objects from two or more other projects (a remix, or one plate of several models) is no
+    longer joined to them. Before, a reindeer project with a gingerbread object copied in pulled the gingerbread files
+    into the Reindeer group.
+  - The same goes for an assembly made from STLs of unrelated groups.
+  - Sub-folders that only sort a project ("STL pieces", "Case STL", "v3 fixed", "V1.2 thicker lid", "old", "asm") are
+    now part of the project folder's group instead of many small groups with the same name.
+  - Folders inside a zip are grouped like normal folders, so a big zip of unrelated models isn't one huge group.
+  - Shop prefixes like "01. NoAMS - " are skipped when comparing names.
+  - A group is named after the folder or name most of its files share.
+
 ## 2.81.1
 - Prints Library fixes from the code scan:
   - A file extracted from a zip is written aside and then moved into place.

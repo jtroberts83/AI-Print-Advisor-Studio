@@ -33,7 +33,7 @@ class Library extends EventEmitter {
     try {
       const d = JSON.parse(await fs.readFile(path.join(this.dir, 'index.json'), 'utf8'));
       this.folders = d.folders || [];
-      if (d.version === INDEX_VERSION) for (const r of d.items || []) this.items.set(r.path, r);
+      if (d.version === INDEX_VERSION) for (const r of d.items || []) { r.key = groupKey(r.entry || r.path); this.items.set(r.path, r); }   // keys follow the current rules
     } catch {}
     try { this.user = { ...Library.blankUser(), ...JSON.parse(await fs.readFile(path.join(this.dir, 'user.json'), 'utf8')) }; } catch {}
     this.user.overrides = { ...Library.blankUser().overrides, ...this.user.overrides };

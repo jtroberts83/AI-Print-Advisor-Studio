@@ -36,6 +36,11 @@ test('library names: readable names, copies and the similar-name key', () => {
   assert.strictEqual(N.jobStem('C:/x/Pink Vase_plate_1.gcode'), 'pink vase');
 });
 
+test('library names: shop prefixes like "01. NoAMS -" are skipped', () => {
+  assert.strictEqual(N.groupKey('C:\\D\\01. NoAMS - X-Mas Pinguin - by ProjecTS.3mf'), 'x mas pinguin');
+  assert.strictEqual(N.groupKey('C:\\D\\02. NoAMS - Gingerbread Man - by ProjecTS.3mf'), 'gingerbread man');
+});
+
 test('library groups: folders, zips, similar names, other formats and the user\'s changes', () => {
   const R = 'C:\\D';
   const it = (id, p, extra = {}) => { const dir = p.slice(0, p.lastIndexOf('\\')); return { id, path: p, dir, root: R, kind: N.kindOf(p), key: N.groupKey(p), size: 1, ...extra }; };
@@ -61,6 +66,26 @@ test('library groups: folders, zips, similar names, other formats and the user\'
   assert.strictEqual(of2('b'), 'b');
   assert.strictEqual(of2('m1'), 'c,d,m1');
   assert.deepStrictEqual(G.buildGroups(items, { mode: 'none' }), []);
+
+  // project sub-folders ("v3 fixed", "STL pieces", "V1.2 lid\\Case STL") belong to the project folder
+  const items3 = [
+    it('p1', 'C:\\D\\Bear split\\v3 fixed\\Bear split v3.3mf'), it('p2', 'C:\\D\\Bear split\\STL pieces\\Bear - Hat.stl'),
+    it('p3', 'C:\\D\\Bear split\\V1.2 lid\\Case STL\\Case body.stl'), it('p4', 'C:\\D\\Bear split\\Bear.3mf'),
+    // objects copied from two other projects: a remix, not the same model
+    it('r1', 'C:\\D\\Reindeer.3mf'), it('r2', 'C:\\D\\Reindeer Fixed.3mf', { links: ['Gingerbread.3mf', 'Reindeer ears.3mf'] }),
+    it('r3', 'C:\\D\\Gingerbread.3mf'), it('r4', 'C:\\D\\Reindeer ears.3mf'),
+    // an assembly using STLs from two unrelated groups joins neither
+    it('c1', 'C:\\D\\Camera mounts x4.3mf', { links: ['Owl.stl', 'Dragon v2.stl'] }),
+    it('o1', 'C:\\D\\Owl.3mf'), it('o2', 'C:\\D\\Owl (1).3mf'), it('d1', 'C:\\D\\Dragon v2.3mf'), it('d2', 'C:\\D\\Dragon v3.3mf'),
+  ];
+  const g3 = G.buildGroups(items3);
+  const of3 = (id) => (g3.find(g => g.members.includes(id)) || { members: [id] }).members.sort().join(',');
+  assert.strictEqual(of3('p1'), 'p1,p2,p3,p4');
+  assert.strictEqual(g3.find(g => g.members.includes('p1')).name, 'Bear split');
+  assert.strictEqual(of3('r1'), 'r1,r2');        // by name only; the gingerbread stays out
+  assert.strictEqual(of3('r3'), 'r3');
+  assert.strictEqual(of3('c1'), 'c1');
+  assert.strictEqual(of3('o1'), 'o1,o2');
 });
 
 test('library duplicates: same bytes, or the same mesh in different files, never by name', () => {

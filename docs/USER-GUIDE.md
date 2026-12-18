@@ -534,9 +534,13 @@ Click **Library** at the top of the app. The Prints Library shows every 3D print
 
 **Groups.** Related files sit together in one stacked card; click it to open the group. **Smart groups** (top bar) groups:
 
-- files in the same downloaded folder or zip;
+- files in the same downloaded folder or zip. Sub-folders that only sort a project ("STL pieces", "v3 fixed",
+  "V1.2 thicker lid", "old") count as part of the project folder;
 - files with similar names ("Dragon v2" and "Dragon - head");
-- an STL and the project that uses it, and the G-code sliced from a project.
+- an STL and the project that uses it, and the G-code sliced from a project. A project that borrows objects from two
+  or more other projects (a remix or a collection plate) is not joined to them.
+
+Grouping uses rules only (folders, names and the source files recorded in each 3MF), not AI, and nothing leaves your PC.
 
 Names that say nothing about the model, like Meshy's "Meshy_AI_multi_color (7)", are never grouped by name. To change a group, drag a card onto another card to put them together, use **Take this file out of the group** in its details, or **Rename group**. You can also group **by folder or zip**, **by similar name**, or turn groups off.
 

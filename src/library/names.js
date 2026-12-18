@@ -52,13 +52,21 @@ function isGeneric(s) {
   return !n || n.length < 3 || /^[\d ]+$/.test(n) || /^[0-9a-f]{16,}$/.test(n.replace(/ /g, '')) || GENERIC.has(n) || GENERIC.has(copyStrip(n));
 }
 
+const NOISE = new Set(['no', 'ams', 'noams', 'multicolor', 'multi', 'color', 'colour', 'single', 'mono', 'u1', 'h2c', 'h2d', 'h2s', 'x1c', 'p1s', 'p2s', 'a1', 'mini', 'bambu', 'snapmaker', 'orca', 'pla', 'petg', 'tpu']);
 const CUT = /^(?:v\d+[a-z]?|ver|version|rev\d*|final|plate|plates|part|parts|remix|fixed|updated|new)$/;
 // The key that related files share: "Back port tube v2 1 dots - PETG" and "Back port tube v3b - 1 dot (PETG)" -> "back port tube"
 function groupKey(p) {
   let s = copyStrip(displayName(p)).toLowerCase();
   s = s.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
-  s = s.split(/\s[-–—|]\s|\s*[–—|]\s*/)[0];
-  let toks = s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // "01. NoAMS - X-Mas Pinguin - by ProjecTS": the first part that names the model
+  const segs = s.split(/\s[-–—|]\s|\s*[–—|]\s*/);
+  const tokens = (x) => x.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  let toks = tokens(segs[0]);
+  for (const seg of segs) {
+    const t = tokens(seg);
+    if (t.length && t[0] !== 'by' && t.some(w => !NOISE.has(w) && !/^\d+$/.test(w))) { toks = t; break; }
+  }
+  while (toks.length > 1 && /^\d+$/.test(toks[0])) toks.shift();
   const cut = toks.findIndex((t, i) => i > 0 && CUT.test(t));
   if (cut > 0) toks = toks.slice(0, cut);
   while (toks.length > 1 && /^\d+$/.test(toks[toks.length - 1])) toks.pop();
