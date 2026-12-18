@@ -154,3 +154,49 @@ test('library files: STL facts, the same fingerprint in its 3MF, zip contents an
     assert.strictEqual(e.info.printer, 'Snapmaker U1 (0.4 nozzle)');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('library AI sort: looks at new files only, reads the groups and kinds back, and AI groups mode', async () => {
+  const A = require('../src/library/ai');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'libai-'));
+  fs.writeFileSync(path.join(dir, 'aaaaaaaaaaaaaaaa_o.webp'), Buffer.from('RIFF0000WEBP'));
+  const rec = (id, p, extra = {}) => ({ id, path: 'C:\\D\\' + p, root: 'C:\\D', dir: 'C:\\D', kind: N.kindOf(p), size: 10, mtime: 1, hash: 'h' + id, st: 'ok', info: { title: '', objects: [] }, ...extra });
+  const items = [rec('aaaaaaaaaaaaaaaa', 'halter-druckkopf v2.stl', { ov: 'aaaaaaaaaaaaaaaa_o.webp' }), rec('bbbbbbbbbbbbbbbb', 'Toolhead Service Station (PopCap).3mf'),
+    rec('cccccccccccccccc', 'White Gridfinity Base Set.3mf'), rec('dddddddddddddddd', 'petg v2 base plate cleaner.3mf')];
+  const store = A.blank();
+  store.files.cccccccccccccccc = { sig: 'hcccccccccccccccc', en: 'Gridfinity Base Set', lang: 'en', what: 'base plate cleaner', looks: 'tray and bases', category: '3D Printer Accessories' };
+  const calls = [];
+  const call = async (a) => {
+    calls.push(a);
+    if (a.schema.required.includes('files')) {
+      const n = a.content.filter(c => c.type === 'text' && /^File \d+:/.test(c.text)).length;
+      return { files: Array.from({ length: n }, (_, k) => ({ n: k + 1, englishName: k === 0 ? 'Print Head Holder V2' : 'Toolhead Service Station (PopCap)', nameLanguage: k === 0 ? 'de' : 'en', whatItIs: 'toolhead service station', looks: 'a tray with pads', category: '3D Printer Accessories' })) };
+    }
+    return { groups: [{ name: 'Base Plate Cleaner', members: [3, 4, 99] }, { name: 'Lonely', members: [1] }],
+      kinds: [{ name: 'Toolhead Service Stations', category: '3D Printer Accessories', members: [1, 2] }, { name: 'Bed Cleaners', category: '3D Printer Accessories', members: [3, 4, 1] }] };
+  };
+  const est = A.estimate(items, store, 'quick');
+  assert.strictEqual(est.look, 3);
+  assert.ok(A.estimate(items, store, 'thorough').usd > est.usd);
+  const r = await A.run({ items, store, level: 'quick', apiKey: 'test', call, thumbs: dir, similar: [['cccccccccccccccc', 'dddddddddddddddd']] });
+  assert.strictEqual(r.looked, 3);
+  const look = calls[0];
+  assert.strictEqual(look.model, 'claude-haiku-5-5');
+  assert.ok(look.content.some(c => c.type === 'image' && c.source.media_type === 'image/webp'));   // the drawn picture goes along
+  assert.ok(look.content.some(c => c.type === 'text' && c.text.includes('halter-druckkopf v2.stl')));
+  assert.ok(!look.content.some(c => c.type === 'text' && c.text.includes('White Gridfinity')));    // already looked at
+  assert.strictEqual(store.files.aaaaaaaaaaaaaaaa.lang, 'de');
+  const grp = calls[calls.length - 1];
+  assert.strictEqual(grp.model, 'claude-sonnet-5-5');
+  assert.match(grp.content[0].text, /look almost the same[^\n]*3-4/);
+  assert.deepStrictEqual(store.sort.groups, [{ name: 'Base Plate Cleaner', ids: ['cccccccccccccccc', 'dddddddddddddddd'] }]);
+  const bed = store.sort.kinds.find(k => k.name === 'Bed Cleaners');
+  assert.deepStrictEqual(bed.ids, ['cccccccccccccccc', 'dddddddddddddddd']);   // a file is in one kind only
+  // AI groups mode, with the user's own changes on top
+  const g = G.buildGroups(items, { mode: 'ai', aiGroups: store.sort.groups, overrides: { detach: [], join: [['C:\\D\\halter-druckkopf v2.stl', 'C:\\D\\Toolhead Service Station (PopCap).3mf']], names: {} } });
+  assert.deepStrictEqual(g.map(x => [x.name, x.members.length]).sort(), [['Base Plate Cleaner', 2], ['halter-druckkopf v2', 2]]);
+  // a second run only re-groups
+  calls.length = 0;
+  await A.run({ items, store, level: 'quick', apiKey: 'test', call, thumbs: dir });
+  assert.strictEqual(calls.length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

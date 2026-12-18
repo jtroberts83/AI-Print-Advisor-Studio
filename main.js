@@ -58,7 +58,7 @@ const PR = require('./src/printreport');
 const Spend = require('./src/spend');
 // Which feature an AI call belongs to, for the spending record: the window action that started it.
 const AI_FEATURES = { 'run-claude': 'Recommendations', 'parts-identify': 'Color remix: parts', 'remix-run': 'Color remix: schemes', 'remix-photos': 'Color remix: real photo', 'remix-swap-run': 'Color remix: swap colors',
-  'shopping-find': 'Finding filament to buy', 'run-claude-objects': 'Recommendations (all objects)', 'ts-run': 'Troubleshooting', 'filament-claude': 'Filament: screenshots and photos', 'open-path': 'Print names', 'cert-ideas': 'Certificates: AI ideas', 'cutout-claude': 'Certificates: Claude photo check' };
+  'shopping-find': 'Finding filament to buy', 'run-claude-objects': 'Recommendations (all objects)', 'ts-run': 'Troubleshooting', 'filament-claude': 'Filament: screenshots and photos', 'open-path': 'Print names', 'cert-ideas': 'Certificates: AI ideas', 'cutout-claude': 'Certificates: Claude photo check', 'lib-ai-run': 'Prints Library: AI sort' };
 {
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, AI_FEATURES[channel] ? (...a) => Spend.run(AI_FEATURES[channel], () => fn(...a)) : fn);
@@ -3760,6 +3760,22 @@ ipcMain.handle('lib-trash', async (_e, id) => {
   Lib.scan();
   return true;
 });
+// AI sort: Claude looks at each file's picture and names, then groups and sorts them (src/library/ai.js)
+ipcMain.handle('lib-ai-estimate', async () => {
+  const L = await library(), cfg = await readConfig();
+  return { ...L.aiEstimate(), hasKey: !!(await getApiKey()), chat: cfg.aiMode === 'chat' };
+});
+ipcMain.handle('lib-ai-run', async (_e, level, similar) => {
+  const L = await library(), cfg = await readConfig();
+  if (cfg.aiMode === 'chat') throw new Error('AI sort needs the Claude API: switch the AI mode in Settings.');
+  const apiKey = await getApiKey();
+  if (!apiKey) throw new Error('Add your Anthropic API key in Settings first.');
+  const { callStructured } = require('./src/claude');
+  const pairs = Array.isArray(similar) ? similar.filter(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'string' && /^[0-9a-f]{16}$/.test(x))).slice(0, 2000) : [];
+  return L.aiRun({ level: level === 'thorough' ? 'thorough' : 'quick', apiKey, call: callStructured, similar: pairs });
+});
+ipcMain.handle('lib-ai-cancel', async () => { const L = await library(); L.aiCancel(); return true; });
+ipcMain.handle('lib-ai-forget', async () => { const L = await library(); await L.aiForget(); return true; });
 ipcMain.handle('lib-settings', async () => { const cfg = await readConfig(); return { orca: !!(S.slicer && S.slicer.exe && fss.existsSync(S.slicer.exe)), bambu: !!(cfg.bambuPath && fss.existsSync(cfg.bambuPath)) }; });
 
 ipcMain.handle('stats-jobs', async (_e, limit) => { await S.ready;

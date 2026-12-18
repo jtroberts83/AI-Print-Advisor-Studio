@@ -540,7 +540,15 @@ Click **Library** at the top of the app. The Prints Library shows every 3D print
 - an STL and the project that uses it, and the G-code sliced from a project. A project that borrows objects from two
   or more other projects (a remix or a collection plate) is not joined to them.
 
-Grouping uses rules only (folders, names and the source files recorded in each 3MF), not AI, and nothing leaves your PC.
+Smart groups use rules only (folders, names and the source files recorded in each 3MF), not AI, and nothing leaves your PC.
+
+**AI sort** (left side, needs your Anthropic API key). Claude looks at each file's picture and name, then:
+
+- **groups the same design** even when the names are unrelated, in another language, or the pictures show it from another angle or zoom ("halter-druckkopf v2" and "Toolhead Service Station");
+- **translates file names to English**. The English name is shown on the card with the file's own name under it; untick **English names** to see only the original names;
+- **sorts every file into a kind of thing** ("Toolhead Service Stations", "Reindeer Figures") under broad categories in the sidebar. Click a category to show it, or its arrow to list its kinds. Search finds kinds and what Claude saw, too.
+
+Before it starts you choose **Quick** (Claude Haiku) or **Thorough** (Claude Sonnet, better at recognising objects) and see the estimated cost: for about 1,400 files, roughly $0.40 or $2.60. The pictures and file names (not the files) are sent to Anthropic. Results are kept, so the next run only looks at new or changed files (**Sort N new files…**), and the group mode switches to **AI groups**. Your own changes (drag to group, take out, rename) still apply. **⋯ → Forget the AI results** deletes them. AI sort needs the API: it isn't available in Claude chat mode. Its cost appears under **Prints Library: AI sort** in Settings → AI spending.
 
 Names that say nothing about the model, like Meshy's "Meshy_AI_multi_color (7)", are never grouped by name. To change a group, drag a card onto another card to put them together, use **Take this file out of the group** in its details, or **Rename group**. You can also group **by folder or zip**, **by similar name**, or turn groups off.
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.82.0
+- Prints Library: **AI sort** (left side; uses your Anthropic API key, only when you click it).
+  - Claude looks at each file's **picture** and **name** and **groups the same design** even when the names are
+    unrelated, in another language, or the pictures show it from another angle or zoom.
+  - **File names are translated to English**. The card shows the English name with the file's own name under it
+    (switch off with **English names**).
+  - **Every file is sorted into a kind of thing** ("Toolhead Service Stations", "Reindeer Figures") under broad
+    categories in the sidebar. Search also finds kinds and what Claude saw.
+  - The app compares the pictures first, without AI, and tells Claude which ones look almost the same.
+  - Choose **Quick** (Claude Haiku) or **Thorough** (Claude Sonnet) with the **estimated cost shown first**. Results are
+    kept, so later runs only look at new or changed files.
+  - A new **AI groups** mode. Your own group changes still apply, and **Forget the AI results** removes them.
+
 ## 2.81.2
 - Prints Library: **smarter groups**.
   - A project that borrows objects from two or more other projects (a remix, or one plate of several models) is no

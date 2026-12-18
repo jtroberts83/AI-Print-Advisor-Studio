@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const { kindOf, displayName, groupKey, fileOf } = require('./names');
 const { buildGroups, findDuplicates, printedMap } = require('./group');
 const { zipEntries } = require('./parse');
+const AI = require('./ai');
 
 const INDEX_VERSION = 1;
 const SKIP_DIR = /^(?:\.|\$)|^(?:node_modules|AppData|System Volume Information|Windows|__MACOSX|Program Files.*)$/i;
@@ -25,6 +26,7 @@ class Library extends EventEmitter {
     this.scanning = false; this.again = false; this.watchers = []; this.jobs = [];
     this.pending = new Set(); this.removed = new Set(); this.flushTimer = null; this.saveTimer = null;
     this.progress = { phase: 'idle', done: 0, total: 0 };
+    this.ai = AI.blank(); this.aiProgress = null; this.aiStop = false;
   }
   static blankUser() { return { fav: {}, notes: {}, collections: [], overrides: { detach: [], join: [], names: {} }, mode: 'smart' }; }
 
@@ -37,6 +39,7 @@ class Library extends EventEmitter {
     } catch {}
     try { this.user = { ...Library.blankUser(), ...JSON.parse(await fs.readFile(path.join(this.dir, 'user.json'), 'utf8')) }; } catch {}
     this.user.overrides = { ...Library.blankUser().overrides, ...this.user.overrides };
+    this.ai = await AI.load(this.dir);
     return this;
   }
   save(now) {
@@ -285,13 +288,61 @@ class Library extends EventEmitter {
   light(r) {
     return { id: r.id, path: r.path, file: fileOf(r.entry || r.path), name: r.name, kind: r.kind, size: r.size, mtime: r.mtime, birth: r.birth,
       root: r.root, dir: r.dir, zip: r.zip || null, entry: r.entry || null, st: r.st, err: r.err || null, info: r.info || null,
-      pics: r.pics || [], cover: r.cover || null, ov: r.ov || null, ovPlates: r.ovPlates || {}, drawing: !!r.needsRender };
+      pics: r.pics || [], cover: r.cover || null, ov: r.ov || null, ovPlates: r.ovPlates || {}, drawing: !!r.needsRender, ai: this.aiOf(r) };
+  }
+  aiOf(r) {
+    const f = this.ai.files[r.id];
+    return f && f.sig === AI.sigOf(r) ? { en: f.en, lang: f.lang, what: f.what, looks: f.looks, category: f.category } : null;
   }
   derived() {
     const list = [...this.items.values()];
-    const groups = buildGroups(list, { mode: this.user.mode, overrides: this.user.overrides });
+    const sort = this.ai.sort;
+    const mode = this.user.mode === 'ai' && !sort ? 'smart' : this.user.mode;
+    const groups = buildGroups(list, { mode, overrides: this.user.overrides, aiGroups: sort ? sort.groups : [] });
     const dupes = findDuplicates(list);
-    return { groups, dupes, printed: printedMap(list, this.jobs) };
+    const have = new Set(list.map(r => r.id));
+    const ai = { progress: this.aiProgress, pending: this.aiReady().filter(r => !this.aiOf(r)).length, waiting: list.filter(r => r.st === 'new').length,
+      sort: sort ? { at: sort.at, level: sort.level, kinds: sort.kinds.map(k => ({ ...k, ids: k.ids.filter(id => have.has(id)) })).filter(k => k.ids.length) } : null };
+    return { groups, dupes, printed: printedMap(list, this.jobs), ai };
+  }
+
+  // ---------- AI sort ----------
+  aiReady() { return [...this.items.values()].filter(r => r.st === 'ok' || r.st === 'err'); }
+  aiEstimate() {
+    const items = this.aiReady();
+    return { quick: AI.estimate(items, this.ai, 'quick'), thorough: AI.estimate(items, this.ai, 'thorough'), waiting: [...this.items.values()].filter(r => r.st === 'new').length };
+  }
+  async aiRun({ level, apiKey, call, similar }) {
+    if (this.aiProgress) throw new Error('An AI sort is already running.');
+    this.aiStop = false;
+    const items = this.aiReady();
+    const smart = buildGroups(items, { mode: 'smart' });
+    const smartIdx = new Map(); smart.forEach((g, k) => g.members.forEach(id => smartIdx.set(id, 'g' + (k + 1))));
+    this.aiProgress = { phase: 'look', done: 0, total: 0 };
+    this.emitSoon(true);
+    let saving = Promise.resolve();
+    const sent = new Set(items.filter(r => this.aiOf(r)).map(r => r.id));
+    try {
+      const res = await AI.run({ items, store: this.ai, level, apiKey, call, thumbs: this.thumbs, similar, smartOf: (id) => smartIdx.get(id),
+        onProgress: (p) => { this.aiProgress = p; for (const r of items) if (!sent.has(r.id) && this.ai.files[r.id]) { sent.add(r.id); this.pending.add(r.id); } this.emitSoon(true); },
+        save: () => (saving = saving.then(() => AI.store(this.dir, this.ai)).catch(() => {})), cancelled: () => this.aiStop || this.stopped });
+      await saving;
+      if (!res.cancelled && this.user.mode !== 'ai') { this.user.mode = 'ai'; this.save(); }
+      return res;
+    } finally {
+      this.aiProgress = null;
+      for (const r of items) this.pending.add(r.id);
+      this.emitSoon(true);
+    }
+  }
+  aiCancel() { this.aiStop = true; }
+  async aiForget() {
+    if (this.aiProgress) throw new Error('Stop the AI sort first.');
+    this.ai = AI.blank();
+    await AI.store(this.dir, this.ai);
+    if (this.user.mode === 'ai') { this.user.mode = 'smart'; this.save(); }
+    for (const r of this.items.values()) this.pending.add(r.id);
+    this.emitSoon(true);
   }
   view() {
     return { folders: this.folders, items: [...this.items.values()].map(r => this.light(r)), user: this.user, progress: this.progress, ...this.derived() };

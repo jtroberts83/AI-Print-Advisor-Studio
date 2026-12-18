@@ -56,13 +56,14 @@ function folderLabel(box, root) {
 }
 
 // mode: smart | folder | name | none. overrides: { detach: [path], join: [[pathA, pathB]], names: { [anchorPath]: name } }
-function buildGroups(items, { mode = 'smart', overrides = {} } = {}) {
+// mode 'ai': the groups from the last AI sort (aiGroups: [{ name, ids }]), with the user's own changes on top
+function buildGroups(items, { mode = 'smart', overrides = {}, aiGroups = [] } = {}) {
   if (mode === 'none' || !items.length) return [];
   const idx = new Map(items.map((it, i) => [it.path, i]));
   const detached = new Set(overrides.detach || []);
   const dsu = new DSU(items.length);
   const link = (a, b) => { if (a !== b && !detached.has(items[a].path) && !detached.has(items[b].path)) dsu.union(a, b); };
-  const why = new Map();   // root index -> reasons
+  if (mode === 'ai') return aiGroupsOf(items, idx, dsu, link, overrides, aiGroups);
 
   // 1. files in the same project folder or zip. Sub-folders that only sort a project ("STL pieces", "Case STL",
   //    "v3 fixed", "V1.2 thicker lid", "old", "asm") count as their parent folder.
@@ -144,6 +145,30 @@ function buildGroups(items, { mode = 'smart', overrides = {} } = {}) {
       name = copyStrip(displayName(best.path)).replace(/\s*\([^)]*\)\s*$/, '').trim() || displayName(best.path);
     }
     groups.push({ id: 'g' + anchor, anchor, name, members: members.map(m => m.id), named: !!(overrides.names || {})[anchor] });
+  }
+  return groups;
+}
+
+function aiGroupsOf(items, idx, dsu, link, overrides, aiGroups) {
+  const byId = new Map(items.map((it, i) => [it.id, i]));
+  const nameOf = new Map();
+  for (const g of aiGroups) {
+    const list = g.ids.map(id => byId.get(id)).filter(i => i !== undefined);
+    for (const i of list.slice(1)) link(list[0], i);
+    for (const i of list) if (!nameOf.has(i)) nameOf.set(i, g.name);
+  }
+  for (const [a, b] of overrides.join || []) if (idx.has(a) && idx.has(b)) dsu.union(idx.get(a), idx.get(b));
+  const comps = new Map();
+  items.forEach((_, i) => { const r = dsu.find(i); (comps.get(r) || comps.set(r, []).get(r)).push(i); });
+  const groups = [];
+  for (const list of comps.values()) {
+    if (list.length < 2) continue;
+    const members = list.map(i => items[i]);
+    const anchor = members.map(m => m.path).sort()[0];
+    const named = (overrides.names || {})[anchor];
+    const votes = new Map(); for (const i of list) { const n = nameOf.get(i); if (n) votes.set(n, (votes.get(n) || 0) + 1); }
+    const ai = [...votes].sort((a, b) => b[1] - a[1])[0];
+    groups.push({ id: 'g' + anchor, anchor, name: named || (ai && ai[0]) || displayName(members[0].path), members: members.map(m => m.id), named: !!named });
   }
   return groups;
 }

@@ -9,11 +9,11 @@ const KIND = { '3mf': '3MF', stl: 'STL', gcode: 'G-code', gcode3mf: 'Sliced 3MF'
 const KIND_ICON = { '3mf': '📦', stl: '🔺', gcode: '🧾', gcode3mf: '🧾' };
 const typeOf = (k) => (k === 'gcode3mf' ? 'gcode' : k);
 
-const D = { items: new Map(), groups: [], dupes: { exact: [], model: [], reclaim: 0 }, printed: {}, user: null, folders: [], progress: {}, settings: {} };
+const D = { items: new Map(), groups: [], dupes: { exact: [], model: [], reclaim: 0 }, printed: {}, user: null, folders: [], progress: {}, settings: {}, ai: null };
 const pref = JSON.parse(localStorage.getItem('lib.view') || '{}');
 const V = { nav: pref.nav || 'all', q: '', types: new Set(pref.types || ['3mf', 'stl', 'gcode']), sort: pref.sort || 'mtime', dir: pref.dir ?? -1,
-  zoom: pref.zoom || 210, open: new Set(), sel: null, selPlate: null };
-const savePref = () => localStorage.setItem('lib.view', JSON.stringify({ nav: V.nav, types: [...V.types], sort: V.sort, dir: V.dir, zoom: V.zoom }));
+  zoom: pref.zoom || 210, open: new Set(), sel: null, selPlate: null, english: pref.english ?? true, cats: new Set(pref.cats || []) };
+const savePref = () => localStorage.setItem('lib.view', JSON.stringify({ nav: V.nav, types: [...V.types], sort: V.sort, dir: V.dir, zoom: V.zoom, english: V.english, cats: [...V.cats] }));
 
 // ---------- formatting ----------
 const fmtSize = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
@@ -52,13 +52,19 @@ function platePic(it, n) {
   if (it.ovPlates && it.ovPlates[n]) return src(it.ovPlates[n]);
   return null;
 }
+// the AI's English name, shown when the file's own name is in another language (or says nothing)
+const aiName = (it) => (V.english && it.ai && it.ai.en && (it.ai.lang !== 'en' || /^meshy|^[0-9a-f]{12,}|^model\b|^untitled/i.test(it.name)) ? it.ai.en : null);
+const titleOf = (it) => aiName(it) || it.name;
+let kindIndex = new Map();
 let groupIndex = new Map();
 const groupOf = (it) => groupIndex.get(it.id) || null;
 
 // ---------- filtering and sorting ----------
 function textOf(it) {
   const i = it.info || {};
-  return [it.name, it.file, i.title, i.designer, (i.objects || []).join(' '), (D.user.notes[it.path] || ''), it.zip ? it.zip.split(/[\\/]/).pop() : ''].join(' ').toLowerCase();
+  const a = it.ai || {}, k = kindIndex.get(it.id);
+  return [it.name, it.file, i.title, i.designer, (i.objects || []).join(' '), (D.user.notes[it.path] || ''), it.zip ? it.zip.split(/[\\/]/).pop() : '',
+    a.en, a.what, a.looks, a.category, k ? k.name : ''].join(' ').toLowerCase();
 }
 function inNav(it) {
   const n = V.nav;
@@ -69,6 +75,8 @@ function inNav(it) {
   if (n === 'recent') return Date.now() - Math.max(it.birth || 0, it.mtime || 0) < 30 * 864e5;
   if (n.startsWith('col:')) { const c = D.user.collections.find(x => x.id === n.slice(4)); return !!c && c.items.includes(it.path); }
   if (n.startsWith('folder:')) return it.root === n.slice(7);
+  if (n.startsWith('kind:')) { const k = kindIndex.get(it.id); return !!k && k.name === n.slice(5); }
+  if (n.startsWith('cat:')) { const k = kindIndex.get(it.id); return !!k && k.category === n.slice(4); }
   return true;
 }
 function visible() {
@@ -77,12 +85,12 @@ function visible() {
 }
 const SORTS = {
   mtime: (it) => it.mtime || 0, birth: (it) => it.birth || 0, size: (it) => it.size || 0,
-  plates: (it) => nPlates(it), time: (it) => (it.info && it.info.time) || 0, name: (it) => it.name.toLowerCase(),
+  plates: (it) => nPlates(it), time: (it) => (it.info && it.info.time) || 0, name: (it) => titleOf(it).toLowerCase(),
 };
 function cmp(a, b) {
   const f = SORTS[V.sort] || SORTS.mtime;
   const x = f(a), y = f(b);
-  if (x === y) return a.name.localeCompare(b.name);
+  if (x === y) return titleOf(a).localeCompare(titleOf(b));
   return (typeof x === 'string' ? x.localeCompare(y) : x - y) * V.dir;
 }
 // a group sorts by its best member
@@ -119,13 +127,13 @@ function cardHtml(it) {
       ${pr ? `<span class="printed" title="Printed ${plural(pr.count, 'time')}, last ${fmtDate(pr.last)}">✓ ${pr.count > 1 ? `${pr.count}×` : 'Printed'}</span>` : ''}
       <button class="fav ${fav ? 'on' : ''}" data-fav="1" title="${fav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite" aria-pressed="${fav}">${fav ? '★' : '☆'}</button></div>
     ${strip}
-    <div class="meta"><div class="nm" title="${esc(it.file)}">${esc(it.name)}</div>
+    <div class="meta"><div class="nm" title="${esc(it.file)}">${esc(titleOf(it))}</div>${aiName(it) ? `<div class="orig" title="The file's own name">${esc(it.name)}</div>` : ''}
       <div class="sub">${facts.map(esc).join('<span aria-hidden="true">·</span>')}</div>
       ${it.st === 'err' ? `<div class="row err">${esc(it.err || "Can't read this file")}</div>` : `<div class="row">${row}</div>`}</div>`;
 }
 const cardCache = new Map();
 function card(it) {
-  const sig = JSON.stringify([it.st, it.ov, it.cover, it.pics, it.ovPlates, it.drawing, isFav(it), printedOf(it), it.name, it.mtime, V.zoom, (groupOf(it) || {}).id]);
+  const sig = JSON.stringify([it.st, it.ov, it.cover, it.pics, it.ovPlates, it.drawing, isFav(it), printedOf(it), it.name, it.mtime, V.zoom, (groupOf(it) || {}).id, aiName(it)]);
   let c = cardCache.get(it.id);
   if (c && c.sig === sig) { c.el.classList.toggle('sel', V.sel === it.id); return c.el; }
   const el = c ? c.el : document.createElement('article');
@@ -214,6 +222,8 @@ function navTitle() {
   const n = V.nav;
   if (n.startsWith('col:')) { const c = D.user.collections.find(x => x.id === n.slice(4)); return c ? c.name : 'Collection'; }
   if (n.startsWith('folder:')) return n.slice(7).split(/[\\/]/).pop() || n.slice(7);
+  if (n.startsWith('kind:')) return n.slice(5);
+  if (n.startsWith('cat:')) return n.slice(4);
   return { all: 'All print files', fav: 'Favorites', printed: 'Printed', unprinted: 'Not printed yet', recent: 'Added in the last 30 days', dupes: 'Duplicates' }[n] || 'All print files';
 }
 
@@ -260,6 +270,7 @@ function renderSide() {
     + nav('unprinted', '○', 'Not printed yet', count(i => !printedOf(i) && i.kind !== 'stl'))
     + nav('recent', '🆕', 'Added last 30 days', count(i => Date.now() - Math.max(i.birth || 0, i.mtime || 0) < 30 * 864e5))
     + nav('dupes', '⧉', 'Duplicates', dupN);
+  h += aiSide(all, nav);
   h += `<h3>Collections <button class="linkbtn" data-newcol="1" title="New collection">+ New</button></h3>`;
   if (!D.user.collections.length) h += `<p class="muted" style="margin:2px 8px;font-size:12.5px">Make one, then drag cards onto it (or use “Add to collection” in a file’s details).</p>`;
   for (const c of D.user.collections) h += nav('col:' + c.id, '🏷️', c.name, c.items.filter(p => all.some(i => i.path === p)).length, ` data-col="${esc(c.id)}"`).replace('</button>', `<span class="x" data-colmenu="${esc(c.id)}" title="Rename or delete" role="button">⋯</span></button>`);
@@ -268,6 +279,115 @@ function renderSide() {
   h += `<button class="btn small add" data-addfolder="1">+ Add folder…</button>`;
   $('side').innerHTML = h;
 }
+const langName = (c) => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(c); } catch { return c; } };
+function aiSide(all, nav) {
+  const A = D.ai || {};
+  let h = `<h3>AI sort${A.sort ? ` <button class="linkbtn" data-aimenu="1" title="More">⋯</button>` : ''}</h3>`;
+  if (A.progress) {
+    const p = A.progress;
+    const txt = p.phase === 'look' ? `Looking at ${p.done.toLocaleString()} of ${p.total.toLocaleString()} files…` : p.phase === 'group' ? 'Grouping and sorting…' : 'Finishing…';
+    return h + `<div class="aibox"><div>${txt}</div>${p.phase === 'look' && p.total ? `<span class="bx"><i style="width:${Math.round(100 * p.done / p.total)}%"></i></span>` : '<span class="spin" style="position:static"></span>'}
+      <button class="btn small" data-aistop="1">Stop</button></div>`;
+  }
+  if (!A.sort) return h + `<div class="aibox"><p class="muted">Claude looks at every file's picture and name: finds the same design under different names or languages, translates names to English, and sorts everything into kinds of things.</p>
+    <button class="btn small primary" data-ai="1">✨ AI sort…</button></div>`;
+  if (A.pending) h += `<div class="aibox"><button class="btn small" data-ai="1">✨ Sort ${plural(A.pending, 'new file')}…</button></div>`;
+  h += `<label class="aitoggle"><input type="checkbox" data-english="1" ${V.english ? 'checked' : ''}> English names</label>`;
+  const cats = new Map();
+  for (const k of A.sort.kinds) (cats.get(k.category) || cats.set(k.category, []).get(k.category)).push(k);
+  const vis = (ids) => ids.filter(id => { const it = D.items.get(id); return it && V.types.has(typeOf(it.kind)); }).length;
+  for (const [c, kinds] of [...cats].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const open = V.cats.has(c);
+    const n = kinds.reduce((t, k) => t + vis(k.ids), 0);
+    if (!n) continue;
+    h += nav('cat:' + c, open ? '▾' : '▸', c, n, ` data-cat="${esc(c)}"`);
+    if (open) for (const k of kinds.slice().sort((a, b) => a.name.localeCompare(b.name))) { const m = vis(k.ids); if (m) h += nav('kind:' + k.name, '', k.name, m).replace('class="nav ', 'class="nav sub '); }
+  }
+  return h;
+}
+
+// pictures that look almost the same (crop to the model, scale, compare a 64-bit difference hash): a hint for the AI
+async function similarPairs() {
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  const small = document.createElement('canvas'); small.width = 9; small.height = 8;
+  const sx = small.getContext('2d', { willReadFrequently: true });
+  const hashes = [];
+  const t0 = performance.now();
+  const list = [...D.items.values()].filter(it => it.ov);   // only the app's own drawings: same camera and lighting for every file
+  const load = (it) => { const img = new Image(); img.src = src(it.ov); return img.decode().then(() => img, () => null); };
+  for (let k = 0; k < list.length; k += 32) {
+    const imgs = await Promise.all(list.slice(k, k + 32).map(load));
+    imgs.forEach((img, n) => {
+      if (!img) return;
+      const W = Math.min(96, img.naturalWidth), H = Math.round(W * img.naturalHeight / img.naturalWidth);
+      cv.width = W; cv.height = H; cx.clearRect(0, 0, W, H); cx.drawImage(img, 0, 0, W, H);
+      const d = cx.getImageData(0, 0, W, H).data;
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 < x0) return;
+      sx.fillStyle = '#000'; sx.fillRect(0, 0, 9, 8);
+      sx.drawImage(cv, x0, y0, x1 - x0 + 1, y1 - y0 + 1, 0, 0, 9, 8);
+      const q = sx.getImageData(0, 0, 9, 8).data;
+      const lum = (x, y) => { const i = (y * 9 + x) * 4; return q[i] * 0.3 + q[i + 1] * 0.59 + q[i + 2] * 0.11; };
+      let a = 0, b = 0;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const bit = lum(x, y) > lum(x + 1, y) ? 1 : 0; const i = y * 8 + x; if (i < 32) a = (a | (bit << i)) >>> 0; else b = (b | (bit << (i - 32))) >>> 0; }
+      hashes.push({ id: list[k + n].id, a, b, r: (x1 - x0 + 1) / (y1 - y0 + 1) });
+    });
+  }
+  const pop = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0xF0F0F0F) * 0x1010101) >>> 24; };
+  const pairs = [];
+  for (let i = 0; i < hashes.length; i++) for (let j = i + 1; j < hashes.length; j++) {
+    const x = hashes[i], y = hashes[j];
+    if (Math.abs(Math.log(x.r / y.r)) > 0.25) continue;
+    if (pop(x.a ^ y.a) + pop(x.b ^ y.b) <= 8) pairs.push([x.id, y.id]);
+  }
+  console.log(`library: compared ${hashes.length} pictures in ${Math.round(performance.now() - t0)} ms, ${pairs.length} look alike`);
+  return pairs.slice(0, 2000);
+}
+
+function aiDialog(est) {
+  return new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'aidlg';
+    const q = est.quick, t = est.thorough;
+    const cost = (u) => (u < 0.05 ? 'under $0.05' : `about $${u.toFixed(2)}`);
+    d.innerHTML = `<form method="dialog"><h3>✨ AI sort</h3>
+      <p>Claude looks at the picture and name of ${q.look === q.total ? plural(q.total, 'file') : `${plural(q.look, 'new or changed file')} (${q.total.toLocaleString()} in all)`}, then:</p>
+      <ul><li>groups the same design even when names differ, are in another language, or the pictures are from another angle;</li>
+      <li>translates file names to English (the original stays visible);</li><li>sorts every file into kinds of things, like “Toolhead Service Stations”.</li></ul>
+      ${est.waiting ? `<p class="muted">${plural(est.waiting, 'file is', 'files are')} still being read and will be left for a later run.</p>` : ''}
+      <p class="muted">The pictures and file names (not the files) are sent to Anthropic with your API key. Results are kept, so a later run only looks at new files.</p>
+      <div class="choices">
+        <button class="btn" value="quick"><b>Quick</b><span>Claude Haiku · ${cost(q.usd)}</span></button>
+        <button class="btn primary" value="thorough"><b>Thorough</b><span>Claude Sonnet · ${cost(t.usd)} · better at recognising objects</span></button>
+      </div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" value="">Cancel</button></div></form>`;
+    document.body.append(d);
+    d.addEventListener('close', () => { resolve(d.returnValue || null); d.remove(); });
+    d.showModal();
+  });
+}
+function notice(title, text) {
+  const d = document.createElement('dialog'); d.className = 'aidlg';
+  d.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3><p>${esc(text)}</p><div style="display:flex;justify-content:flex-end"><button class="btn primary" value="ok">OK</button></div></form>`;
+  document.body.append(d); d.addEventListener('close', () => d.remove()); d.showModal();
+}
+async function aiStart() {
+  const est = await guard(lib.aiEstimate());
+  if (!est) return;
+  if (est.chat) return notice('AI sort needs the Claude API', 'AI mode is set to “Claude chat” in Settings. AI sort sends many small requests, so it needs an Anthropic API key: switch the AI mode in the main window’s Settings.');
+  if (!est.hasKey) return notice('Add your API key first', 'AI sort uses your Anthropic API key. Add it in the main window’s Settings, then try again.');
+  if (!est.quick.total) return notice('Nothing to sort yet', 'Wait until the library has read your files.');
+  const level = await aiDialog(est);
+  if (!level) return;
+  toast('Comparing pictures…', 60000);
+  const pairs = await similarPairs();
+  toast('AI sort started. You can keep using the library.');
+  const r = await guard(lib.aiRun(level, pairs));
+  if (!r) return;
+  if (r.cancelled) toast('AI sort stopped. What it had looked at is kept.');
+  else { toast(`AI sort done: ${plural(r.groups, 'group')}, ${plural(r.kinds, 'kind')} of things${r.failed ? ` (${plural(r.failed, 'file')} couldn’t be looked at: run it again later)` : ''}.`, 7000); }
+}
+
 async function renderFirstRun() {
   const empty = $('empty');
   empty.hidden = false;
@@ -334,10 +454,11 @@ function renderDetail() {
   // duplicates
   const exact = D.dupes.exact.find(s => s.items.includes(it.id)), same = D.dupes.model.find(s => s.items.includes(it.id));
   const others = (s) => s.items.filter(x => x !== it.id).map(id => D.items.get(id)).filter(Boolean);
-  const miniList = (list) => list.map(o => { const p = picOf(o); return `<div class="mini" data-goto="${o.id}" role="button" tabindex="0">${p ? `<img src="${p.url}" alt="">` : '<img alt="">'}<div class="t"><div>${esc(o.name)} <span class="muted">${KIND[o.kind]}</span></div><div class="muted" title="${esc(o.path)}">${esc(o.zip ? o.zip + ' › ' + o.entry : o.path)}</div></div></div>`; }).join('');
+  const miniList = (list) => list.map(o => { const p = picOf(o); return `<div class="mini" data-goto="${o.id}" role="button" tabindex="0">${p ? `<img src="${p.url}" alt="">` : '<img alt="">'}<div class="t"><div>${esc(titleOf(o))} <span class="muted">${KIND[o.kind]}</span></div><div class="muted" title="${esc(o.path)}">${esc(o.zip ? o.zip + ' › ' + o.entry : o.path)}</div></div></div>`; }).join('');
   const col = D.user.collections.filter(c => c.items.includes(it.path));
   const canAdvisor = (it.kind === '3mf' || it.kind === 'stl');
-  el.innerHTML = `<div class="dh"><div style="flex:1;min-width:0"><h2>${esc(it.name)}</h2><div class="file">${esc(it.file)}</div></div>
+  const a = it.ai, kd = kindIndex.get(it.id);
+  el.innerHTML = `<div class="dh"><div style="flex:1;min-width:0"><h2>${esc(titleOf(it))}</h2><div class="file">${esc(it.file)}</div></div>
       <button class="btn icon fav ${isFav(it) ? 'on' : ''}" style="position:static;opacity:1" data-dfav="1" title="Favorite" aria-pressed="${isFav(it)}">${isFav(it) ? '★' : '☆'}</button>
       <button class="btn icon" data-close="1" aria-label="Close details">✕</button></div>
     <div class="dview" id="dview">${plate === '3d' ? '<canvas id="d3"></canvas><span class="hint" id="d3hint">Loading the model…</span>' : big ? `<img src="${big}" alt="">` : `<div class="ph muted">${it.st === 'err' ? esc(it.err) : 'No picture'}</div>`}</div>
@@ -348,6 +469,8 @@ function renderDetail() {
       ${canAdvisor ? '<button class="btn" data-open="advisor" title="Open it in this app\'s main window to check and improve the print">Load into the Advisor</button>' : ''}
       <button class="btn" data-open="folder">Show in folder</button>
     </div>
+    ${a ? `<div class="dsect ai"><h4>✨ AI</h4><div>${esc(a.en)}${a.lang && a.lang !== 'en' ? ` <span class="muted">(name translated from ${esc(langName(a.lang))})</span>` : ''}</div>
+      <div class="muted">${esc(a.looks || a.what || '')}</div>${kd ? `<div class="tags" style="margin-top:6px"><button class="tag" data-nav="cat:${esc(kd.category)}">${esc(kd.category)}</button><button class="tag" data-nav="kind:${esc(kd.name)}">${esc(kd.name)}</button></div>` : ''}</div>` : ''}
     <div class="dsect"><h4>History</h4>${pr ? `<div class="okline">✓ Printed ${plural(pr.count, 'time')}</div><div class="muted">Last on ${fmtDateTime(pr.last)}${pr.lastStatus ? ` (${esc(String(pr.lastStatus).replace(/_/g, ' '))})` : ''}</div>` : `<div class="muted">${it.kind === 'stl' ? 'STL files are sliced before printing, so prints are listed on the project or G-code.' : 'Not in the printers’ history.'}</div>`}</div>
     ${g ? `<div class="dsect"><h4>Group: ${esc(g.name)}</h4>${miniList(g.members.filter(x => x !== it.id).map(id => D.items.get(id)).filter(Boolean))}
       <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-detach="1">Take this file out of the group</button><button class="btn small" data-grename="${esc(g.anchor)}">Rename group</button></div></div>` : ''}
@@ -395,7 +518,7 @@ function menu(x, y, items) {
 
 // ---------- events ----------
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-fav],[data-dfav],[data-nav],[data-addfolder],[data-rmfolder],[data-rescan],[data-newcol],[data-colmenu],[data-close],[data-view],[data-open],[data-trash],[data-detach],[data-grename],[data-gclose],[data-uncol],[data-goto],[data-plate],.card');
+  const t = e.target.closest('[data-ai],[data-aistop],[data-aimenu],[data-english],[data-dfav],[data-nav],[data-addfolder],[data-rmfolder],[data-rescan],[data-newcol],[data-colmenu],[data-close],[data-view],[data-open],[data-trash],[data-detach],[data-grename],[data-gclose],[data-uncol],[data-goto],[data-plate],.card');
   if (!t) return;
   const d = t.dataset;
   const cardEl = t.closest('.card');
@@ -410,6 +533,17 @@ document.addEventListener('click', async (e) => {
       ['Delete collection', () => { lib.user({ collection: { op: 'delete', id: c.id } }); if (V.nav === 'col:' + c.id) V.nav = 'all'; }]]);
     return;
   }
+  if (d.ai) { aiStart(); return; }
+  if (d.aistop) { lib.aiCancel(); toast('Stopping after the current requests…'); return; }
+  if (d.english) { V.english = t.checked; savePref(); render(); if (V.sel) renderDetail(); return; }
+  if (d.aimenu) {
+    e.stopPropagation();
+    const r = t.getBoundingClientRect();
+    menu(r.left, r.bottom, [['Sort again…', () => aiStart()], ['Forget the AI results', async () => { await guard(lib.aiForget()); if (/^(kind|cat):/.test(V.nav)) V.nav = 'all'; toast('AI results forgotten.'); }]]);
+    return;
+  }
+  if (d.cat && e.target.closest('.ic')) { if (V.cats.has(d.cat)) V.cats.delete(d.cat); else V.cats.add(d.cat); savePref(); renderSide(); return; }
+  if (d.cat) V.cats.add(d.cat);
   if (d.nav) { V.nav = d.nav; savePref(); render(); $('main').scrollTop = 0; return; }
   if (d.addfolder) { await guard(lib.addFolder(d.addfolder === '1' ? null : d.addfolder)); return; }
   if (d.rescan) { await lib.rescan(); toast('Looking for new and changed files…'); return; }
@@ -503,7 +637,7 @@ $('sort').value = V.sort;
 $('sort').onchange = (e) => { V.sort = e.target.value; V.dir = V.sort === 'name' ? 1 : -1; savePref(); syncDir(); render(); };
 const syncDir = () => { $('dir').textContent = V.dir < 0 ? '↓' : '↑'; $('dir').title = V.sort === 'name' ? (V.dir > 0 ? 'A to Z' : 'Z to A') : (V.dir < 0 ? 'Largest / newest first' : 'Smallest / oldest first'); };
 $('dir').onclick = () => { V.dir = -V.dir; savePref(); syncDir(); render(); };
-$('mode').onchange = (e) => { lib.user({ mode: e.target.value }); };
+$('mode').onchange = (e) => { if (e.target.value === 'ai' && !(D.ai && D.ai.sort)) { e.target.value = D.user.mode; aiStart(); return; } lib.user({ mode: e.target.value }); };
 $('zoom').value = V.zoom;
 $('zoom').oninput = (e) => { V.zoom = +e.target.value; savePref(); renderSoon(); };
 for (const x of document.querySelectorAll('#types [data-t]')) { x.classList.toggle('on', V.types.has(x.dataset.t)); x.setAttribute('aria-pressed', V.types.has(x.dataset.t)); }
@@ -513,7 +647,10 @@ syncDir();
 function apply(u, full) {
   if (full) D.items = new Map(u.items.map(i => [i.id, i]));
   else { for (const i of u.items || []) D.items.set(i.id, i); for (const id of u.removed || []) { D.items.delete(id); cardCache.delete(id); } }
-  for (const k of ['groups', 'dupes', 'printed', 'user', 'folders', 'progress']) if (u[k] !== undefined) D[k] = u[k];
+  for (const k of ['groups', 'dupes', 'printed', 'user', 'folders', 'progress', 'ai']) if (u[k] !== undefined) D[k] = u[k];
+  kindIndex = new Map();
+  for (const k of (D.ai && D.ai.sort && D.ai.sort.kinds) || []) for (const id of k.ids) kindIndex.set(id, k);
+  if (/^(kind|cat):/.test(V.nav) && !(D.ai && D.ai.sort)) V.nav = 'all';
   groupIndex = new Map();
   for (const g of D.groups) for (const id of g.members) groupIndex.set(id, g);
   $('mode').value = D.user.mode;
