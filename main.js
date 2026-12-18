@@ -3694,15 +3694,18 @@ const libRec = (id) => { const r = Lib && Lib.byId(id); if (!r) throw new Error(
 async function libFile(r, purpose) {
   if (!r.zip) return r.path;
   const dir = path.join(path.dirname(r.zip), path.basename(r.zip, path.extname(r.zip)));
-  const dest = path.join(dir, ...r.entry.split('/').filter(x => x && x !== '..'));
-  if (fss.existsSync(dest) && (await fs.stat(dest)).size === r.size) return dest;
+  const dest = path.join(dir, ...r.entry.split(/[\\/]/).filter(x => x && x !== '.' && x !== '..' && !x.includes(':')));
+  if (!dest.startsWith(dir + path.sep)) throw new Error('That file has an unusual path inside the zip, so it isn\'t extracted.');
+  try { if ((await fs.stat(dest)).size === r.size) return dest; } catch {}   // already extracted
   const c = await dialog.showMessageBox(libWin || win, { type: 'question', buttons: ['Extract', 'Cancel'], defaultId: 0, cancelId: 1,
     title: 'Prints Library', message: `${path.basename(dest)} is inside ${path.basename(r.zip)}.`,
     detail: `To ${purpose}, it's extracted to:\n${dest}\n\nThe zip itself isn't changed.` });
   if (c.response !== 0) return null;
   const { readEntry } = require('./src/library/parse');
   await fs.mkdir(path.dirname(dest), { recursive: true });
-  await fs.writeFile(dest, await readEntry(r.zip, r.entry));
+  const part = `${dest}.${process.pid}.part`;   // written aside, then moved into place
+  await fs.writeFile(part, await readEntry(r.zip, r.entry));
+  await fs.rename(part, dest);
   return dest;
 }
 ipcMain.handle('library-open', async () => { await S.ready; await openLibraryWindow(); return true; });

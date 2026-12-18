@@ -158,7 +158,7 @@ async function metaTags(zip, rootPath) {
     } catch { finish(); }
   });
   const out = {};
-  for (const m of head.matchAll(/<metadata\s+name="([^"]+)"\s*>([^<]*)<\/metadata>/g)) out[m[1]] = m[2].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
+  for (const m of head.matchAll(/<metadata\s+name="([^"]+)"\s*>([^<]*)<\/metadata>/g)) out[m[1]] = m[2].replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" })[e]).trim();
   return out;
 }
 const PLATE_PIC = /^Metadata\/plate_(\d+)\.png$/i;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.81.1
+- Prints Library fixes from the code scan:
+  - A file extracted from a zip is written aside and then moved into place.
+  - A zip entry whose path points outside its folder is refused.
+  - The designer and title read from a 3MF are decoded correctly when they contain "&".
+
 ## 2.81.0
 - **Prints Library** (**Library**, top of the app): every **3MF**, **STL**, **G-code** and sliced **.gcode.3mf** in the
   folders you choose (subfolders and **zip files** too) as cards, without the other files in those folders.
