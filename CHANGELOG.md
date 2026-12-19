@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.82.2
+- **Export for Bambu Lab printers is now 1-for-1.** A multi-plate U1 project could come out with fewer plates, with
+  parts packed together, overlapping and turned. Bambu Studio's converter rearranged everything because the Bambu
+  printer's plates are a different size from the U1's.
+  - Every plate is kept, with the same parts on it, in the same places and turned the same way. Each plate's layout
+    moves as a whole onto the matching plate of the Bambu printer, and Bambu Studio is told not to arrange anything.
+  - The saved file is checked against the U1 layout: same number of plates, every part on its plate, not turned, and
+    the same distances between parts. If anything differs, nothing is saved and a message says what changed.
+  - The export never turns the model to make room for a purge tower any more. If there's no room, the plate's whole
+    layout may slide, or you can export without a purge tower. A plate too big for the chosen printer stops the
+    export with a message naming the plate.
+
 ## 2.82.1
 - Prints Library, **AI sort fixes**:
   - With a big library, the grouping step could fail, so nothing was grouped and the app didn't say so clearly. On

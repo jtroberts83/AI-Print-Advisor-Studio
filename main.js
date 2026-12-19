@@ -16,7 +16,7 @@ const { expand: expandMix, parseMixes, blendHex, addMix, assignFilament } = requ
 const { getMachine, setMachine } = require('./src/machine');
 const Nozzles = require('./src/nozzles');
 const { UsageLog } = require('./src/usage');
-const PlatePlan = require('./src/plateplan');
+const PlateLayout = require('./src/platelayout');
 const HistMedia = require('./src/historymedia');
 const { analyzeWithClaude, buildRows, buildSystemPrompt, buildUserContent } = require('./src/claude');
 const { buildChatPrompt, saveImages, parseChatAnswer } = require('./src/chatmode');
@@ -1696,7 +1696,7 @@ async function findBambuStudio() {
 // model with many colour changes per layer grows the tower past the bed (Bambu Studio then refuses the G-code). The
 // tower grows toward the back (+Y) from wipe_tower_y. In order of preference: Bambu's spot, the nearest spot where it
 // fits, or sliding the objects forward (or back) to make room. Returns { dx, dy } when the objects should move.
-// The plate and tower sizes the placement works with (shared by placePurgeTower and planOnPlate).
+// The plate and tower sizes the placement works with.
 function towerGeom(ps, filamentsUsed) {
   const pts = (ps.printable_area || []).map(p => String(p).split('x').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
   if (pts.length < 3) return null;
@@ -1708,35 +1708,6 @@ function towerGeom(ps, filamentsUsed) {
   const ex = (ps.bed_exclude_area || []).map(p => String(p).split('x').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
   if (ex.length >= 3) fixed.push({ x0: Math.min(...ex.map(p => p[0])) - edge, x1: Math.max(...ex.map(p => p[0])) + edge, y0: Math.min(...ex.map(p => p[1])) - edge, y1: Math.max(...ex.map(p => p[1])) + edge });
   return { W, D, brim, gap, edge, tw, fixed };
-}
-// Slide and turn the plate's objects (as one group) so they, and the purge tower when one is needed, fit the plate.
-// → { matrix, angle, dx, dy, tower } (tower position written into ps), { tooBig }, { noRoom, towerMm } or null.
-function planOnPlate(ps, proj, plateIndex, filamentsUsed) {
-  const g = towerGeom(ps, filamentsUsed);
-  if (!g) return null;
-  const mem = plateMembership(proj);
-  const onPlate = proj.items.filter(it => { const m = mem.get(it.index) || {}; return m.plate === plateIndex || (proj.plates.length <= 1 && m.where !== 'inside' && m.bbox); });
-  if (!onPlate.length) return null;
-  const rect = (mem.get(onPlate[0].index) || {}).rect || { x0: 0, y0: 0 };
-  const outline = [];
-  for (const it of onPlate) for (const m of it.meshes) {
-    if (m.type === 'support' || m.type === 'other') continue;
-    const V = m.mesh.vertices, T = m.transform;
-    for (let i = 0; i < V.length; i += 3) outline.push([V[i] * T[0] + V[i + 1] * T[3] + V[i + 2] * T[6] + T[9] - rect.x0, V[i] * T[1] + V[i + 1] * T[4] + V[i + 2] * T[7] + T[10] - rect.y0]);
-  }
-  const tower = filamentsUsed >= 2 ? g.tw : 0;
-  // the tower size is the one measured in Bambu Studio (its ribbed tower grows past its set width); the test slice
-  // can't check it (Bambu Studio's command line slices multicolour projects in one filament, so it builds no tower)
-  const p = PlatePlan.plan({ outline, W: g.W, D: g.D, edge: g.edge, gap: g.gap, tower, fixed: g.fixed });
-  if (!p || p.tooBig) return p;
-  if (p.noRoom) return { noRoom: true, towerMm: Math.round(g.tw) };
-  // plan coordinates are the plate's; build transforms are in the project's (plates side by side)
-  const matrix = PlatePlan.moveMatrix({ angle: p.angle, dx: p.dx, dy: p.dy, cx: p.cx + rect.x0, cy: p.cy + rect.y0 });
-  if (p.tower) {
-    const setAt = (k, v) => { const a = [].concat(ps[k]); while (a.length < plateIndex) a.push(a[a.length - 1] ?? '0'); a[plateIndex - 1] = String(+v.toFixed(1)); ps[k] = a; };
-    setAt('wipe_tower_x', p.tower.x + g.brim); setAt('wipe_tower_y', p.tower.y + g.brim);
-  }
-  return { ...p, matrix };
 }
 // Keep the tower's saved position on the plate (Bambu Studio refuses a project whose tower is off it, even unused).
 function clampTower(ps, plateIndex) {
@@ -1884,9 +1855,22 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
       throw new Error(`[toobig] The model is ${Math.round(fit.sizeMm.z)} mm tall, too tall for the ${lib.machine.replace(/ [\d.]+ nozzle$/, '')} (it prints up to ${M.height} mm high). `
         + 'Pick a bigger printer, or lay the model down or scale it down first.');
     }
-    let base;
-    try { base = await slicer.prepareBase(u1.buffer, proj, slots); how = 'converted by Bambu Studio'; }
-    catch (e) { logLine('bambu export: conversion failed, using the built-in converter:', e.message); base = await slicer.nativeConvert(proj, slots, u1ps); how = 'converted by the app, saved by Bambu Studio'; }
+    // 1-for-1 (2.82.2): every plate, and every object on it, stays exactly as laid out for the U1. Each plate's objects
+    // move together, unturned, onto the matching plate of the Bambu printer (its plates are another size, so the
+    // plate grid is spaced differently), and Bambu Studio is told not to rearrange anything.
+    const srcLayout = await PlateLayout.layoutOf(proj);
+    const dstBed = PlateLayout.bedOf(lib.flatten('machine', lib.machine)) || { x0: M.bed.minX, y0: M.bed.minY, x1: M.bed.maxX, y1: M.bed.maxY };
+    const lay = await PlateLayout.relayout(u1.buffer, proj, dstBed);
+    if (lay.tooBig.length) {
+      const t = lay.tooBig[0];
+      throw new Error(`[toobig] Plate ${t.plate}'s layout is ${t.w} × ${t.d} mm, bigger than the ${lib.machine.replace(/ [\d.]+ nozzle$/, '')}'s ${Math.round(dstBed.x1 - dstBed.x0)} × ${Math.round(dstBed.y1 - dstBed.y0)} mm plate. `
+        + 'The export keeps every plate exactly as you laid it out (nothing is turned or rearranged), so pick a printer with a bigger plate, or rearrange that plate in the U1 version first.');
+    }
+    const inProj = lay.moved ? await load3mf(lay.buffer) : proj;
+    if (lay.moved) logLine(`bambu export: ${lay.moved} object${lay.moved === 1 ? '' : 's'} moved with their plate onto the ${lib.machine}'s plate grid (layout unchanged)`);
+    let base, baked = false;
+    try { base = await slicer.prepareBase(lay.buffer, inProj, slots, { keepLayout: true }); how = 'converted by Bambu Studio'; }
+    catch (e) { logLine('bambu export: conversion failed, using the built-in converter:', e.message); base = await slicer.nativeConvert(proj, slots, u1ps); how = 'converted by the app, saved by Bambu Studio'; baked = true; }
     const z = await JSZip.loadAsync(base.buffer);
     const ps = JSON.parse(await z.file('Metadata/project_settings.config').async('string'));
     // keep the U1 version's filament colours, one per filament
@@ -1939,7 +1923,7 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
     applyChanges(ps, bfix.changes);
     bambuStage('Fitting the model and its purge tower on the plate…', 40);
     // Room on the plate for the model and, in several colours, its purge tower: first only the tower is placed
-    // beside it; if there's no room, the model is slid and turned (as one group) until both fit (2.77.2).
+    // beside it; if there's no room, the plate's whole layout slides (never turned or rearranged) to make room.
     const P = plateIndex || 1, nUsed = ba.totals.extrudersUsed.length, Mb = lib.machineFacts();
     const short0 = lib.machine.replace(/ [\d.]+ nozzle$/, '');
     const flatFits = ba.totals.sizeMm.x <= Mb.bed.width && ba.totals.sizeMm.y <= Mb.bed.depth;
@@ -1948,24 +1932,18 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
       try { shift = placePurgeTower(ps, bproj, P, nUsed); }
       catch (e) { logLine('bambu export: purge tower left where it was:', e.message); }
     }
-    if (!flatFits || (shift && shift.noRoom)) {
-      const wantTower = nUsed >= 2 && !noTower;
-      const pl = planOnPlate(ps, bproj, P, wantTower ? nUsed : 0);
-      if (!pl || pl.tooBig) {
-        throw new Error(`[toobig] The model is too big for the ${short0}'s ${Mb.bed.width} × ${Mb.bed.depth} mm plate: at ${Math.round(ba.totals.sizeMm.x)} × ${Math.round(ba.totals.sizeMm.y)} mm it doesn't fit at any angle. `
-          + 'Pick a printer with a bigger plate, or scale the model down first.');
+    // nothing is ever turned or rearranged to make room: a plate too big for the printer stops the export, and with no
+    // room for the purge tower (even sliding the whole plate's layout) it's exported without one only if you choose so
+    if (!flatFits) {
+      throw new Error(`[toobig] Plate ${P}'s layout is ${Math.round(ba.totals.sizeMm.x)} × ${Math.round(ba.totals.sizeMm.y)} mm, too big for the ${short0}'s ${Mb.bed.width} × ${Mb.bed.depth} mm plate. `
+        + 'The export keeps every plate exactly as you laid it out, so pick a printer with a bigger plate, or rearrange that plate in the U1 version first.');
+    }
+    if (shift && shift.noRoom) {
+      if (!noTower) {
+        throw new Error(`[noroom] Plate ${P}'s layout leaves no room for the purge tower (about ${shift.towerMm} mm square) that a print in ${nUsed} colours needs on the ${short0}. `
+          + 'The export never rearranges your parts to make room. Pick a printer with a bigger plate, or export it without a purge tower.');
       }
-      if (pl.noRoom) {
-        throw new Error(`[noroom] The model fits on the ${short0}'s plate, but not together with the purge tower (about ${pl.towerMm} mm square) that a print in ${nUsed} colours needs, however it's moved or turned. `
-          + 'Pick a printer with a bigger plate, scale the model down a little, or export it without a purge tower.');
-      }
-      if (nUsed >= 2 && !wantTower) { ps.enable_prime_tower = '0'; towerOff = true; logLine('bambu export: no room for the purge tower; exported without one (the user chose to)'); }
-      const mem = plateMembership(bproj), updates = {};
-      for (const it of bproj.items) { const m = mem.get(it.index) || {}; if (m.plate === P || (bproj.plates.length <= 1 && m.where !== 'inside')) updates[it.index] = compose(it.buildTransform, pl.matrix); }
-      for (const it of bproj.items) if (!(it.index in updates) && (mem.get(it.index) || {}).plate === P) updates[it.index] = compose(it.buildTransform, pl.matrix);
-      z.file(bproj.rootPath, setBuildTransforms(await z.file(bproj.rootPath).async('string'), updates));
-      moved = Math.round(Math.hypot(pl.dx, pl.dy)); turned = Math.round(pl.angle);
-      logLine(`bambu export: model ${turned ? `turned ${turned}° and ` : ''}moved ${moved} mm to fit${pl.tower ? ` with the purge tower at ${Math.round(pl.tower.x)}, ${Math.round(pl.tower.y)}` : ''}`);
+      ps.enable_prime_tower = '0'; towerOff = true; logLine('bambu export: no room for the purge tower; exported without one (the user chose to)');
       shift = null;
     }
     try {
@@ -1983,6 +1961,13 @@ ipcMain.handle('export-bambu', async (_e, { machine, changes, objectChanges, rot
     bambuStage(`Saving it with ${lib.slicer.label}…`, 48);
     out = await slicer.exportRoundTrip(await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
     out = await writeNozzleRack(out, lib.flatten('machine', lib.machine));
+    // the saved file must have the U1 version's layout: same plates, every object on its plate, not turned, in the
+    // same place relative to the others on its plate. Otherwise nothing is saved.
+    const diffs = PlateLayout.compareLayouts(srcLayout, await PlateLayout.layoutOf(out), { baked });
+    if (diffs.length) {
+      logLine(`bambu export: layout changed, not saved: ${diffs.join('; ')}`);
+      throw new Error(`[layout] ${lib.slicer.label} changed the plate layout (${diffs.slice(0, 3).join('; ')}${diffs.length > 3 ? `; ${diffs.length - 3} more` : ''}), so nothing was saved. Please report this.`);
+    }
     // and slice it once, as saved, so a file Bambu Studio (or MakerWorld) would refuse is never handed over
     bambuStage(`Slicing it once with ${lib.slicer.label} to check it prints on the ${short0}…`, 62);
     try { verified = await slicer.verifySlice(out, P); }

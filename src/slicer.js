@@ -308,6 +308,9 @@ class Slicer {
 
   // opts.carryFrom: the original file's settings, when converting a stripped or rebuilt copy (fallbacks), so
   // the designer's quality/strength/support choices are still carried over
+  // opts.keepLayout: the slicer must not rearrange the objects (Export for Bambu Lab printers: plates, positions and
+  // turns stay exactly as laid out). Its "arrange" option is "auto" unless told otherwise, and on a printer with
+  // another plate size it then re-packs every object, turning them and merging plates.
   async prepareBase(originalBuffer, project, slots, opts = {}) {
     // test hook: simulate a conversion failure (first attempt only, or every attempt)
     const force = process.env.U1_TEST_FAIL_CONVERSION;
@@ -393,7 +396,7 @@ class Slicer {
     // (another nozzle size: the printer's own default for its nozzle, e.g. 0.30 mm on 0.6 mm nozzles)
     const procName = isU1 ? null : !sameNz ? this.lib.defaultProcess() : this.lib.processForLayer((ps && ps.layer_height ? +first(ps.layer_height) : 0.2) || 0.2);
     if (!same) {
-      const key = sha(cliBuffer, JSON.stringify(wanted), String(isU1), this.exe || '', target, 'v2');
+      const key = sha(cliBuffer, JSON.stringify(wanted), String(isU1), this.exe || '', target, opts.keepLayout ? 'v3-keep' : 'v2');
       const dir = path.join(this.workDir, 'prepare', key);
       const out = path.join(dir, 'base.3mf'), raw = path.join(dir, 'converted.3mf');
       if (!fss.existsSync(out)) {
@@ -405,6 +408,7 @@ class Slicer {
         const filPaths = [];
         for (let i = 0; i < wanted.length; i++) filPaths.push(await this.writeJson(dir, `filament${i + 1}.json`, this.lib.flatten('filament', wanted[i])));
         const args = [...this.allowNewer(), '--load-filaments', filPaths.join(';')];
+        if (opts.keepLayout) args.unshift('--arrange=0');
         if (!isU1) {
           const proc = this.lib.flatten('process', procName);
           delete proc.wipe_tower_filament; // crashes the CLI when loaded from a settings file
@@ -782,11 +786,11 @@ class Slicer {
   // Load a project and save it again with this slicer, unchanged, so the file is genuinely written by it
   // (used for "Export for Bambu Lab printers": the final file comes from Bambu Studio itself).
   async exportRoundTrip(buffer) {
-    const dir = path.join(this.workDir, 'export', sha(buffer, this.exe || ''));
+    const dir = path.join(this.workDir, 'export', sha(buffer, this.exe || '', 'keep'));
     await fs.mkdir(dir, { recursive: true });
     const input = path.join(dir, 'input.3mf'), out = path.join(dir, 'export.3mf');
     await fs.writeFile(input, buffer);
-    const r = await this.run([...this.allowNewer(), '--outputdir', dir, '--export-3mf', 'export.3mf', input], dir);
+    const r = await this.run(['--arrange=0', ...this.allowNewer(), '--outputdir', dir, '--export-3mf', 'export.3mf', input], dir);
     if (!fss.existsSync(out)) throw this.failure(r, `${this.label} couldn’t export the project`);
     // text parts stay editable (the command line drops their text settings)
     const zip = await JSZip.loadAsync(await fs.readFile(out));
@@ -804,7 +808,7 @@ class Slicer {
     const input = path.join(dir, 'input.3mf');
     await fs.writeFile(input, buffer);
     const started = Date.now();
-    const r = await this.run([...this.allowNewer(), '--slice', String(plateIndex), '--outputdir', dir, input], dir);
+    const r = await this.run(['--arrange=0', ...this.allowNewer(), '--slice', String(plateIndex), '--outputdir', dir, input], dir);
     const ok = (await fs.readdir(dir)).some(f => /\.gcode$/.test(f)) && !(r.result && r.result.return_code !== 0);
     if (!ok) throw this.failure(r, `${this.label} couldn’t slice the exported project for this printer`);
     const warnings = r.result && Array.isArray(r.result.sliced_plates) ? r.result.sliced_plates.map(p => p.warning_message).filter(Boolean) : [];

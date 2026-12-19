@@ -1129,7 +1129,7 @@ async function bambuExport({ noTower = false } = {}) {
   } catch (e) {
     bxProgress(false, { fail: true });
     const msg = cleanErr(e), noRoom = /^\[noroom\] /.test(msg);
-    bxStatus(msg.replace(/^\[(noroom|toobig|sliceerr)\] /, ''), true);
+    bxStatus(msg.replace(/^\[(noroom|toobig|sliceerr|layout)\] /, ''), true);
     if (noRoom) $('bxNoTower').classList.remove('hidden');
     $('bxStatus').scrollIntoView({ block: 'nearest' });
   }
