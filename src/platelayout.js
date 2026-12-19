@@ -33,7 +33,9 @@ function platesOf(project) {
 // Move every plate's objects onto the same plate of a printer whose printable area is dstBed. → { buffer, moved,
 // tooBig: [{ plate, w, d }] }. A plate keeps its objects' positions relative to the plate's centre; if the layout
 // hangs over the smaller plate, the whole plate's group slides just enough to fit (never turned or spread out).
-async function relayout(buffer, project, dstBed) {
+// fitAll: a plate too big for the new plate is still moved (centred on its plate) and the others are moved too, rather
+// than nothing (opening a file for the U1: the file must open, and the too-big plate is pointed out)
+async function relayout(buffer, project, dstBed, { fitAll = false } = {}) {
   const srcBed = bedOf(project.projectSettings);
   const n = Math.max(1, project.plates.length);
   const order = project.plates.length ? project.plates.map(p => p.index) : [1];
@@ -46,13 +48,15 @@ async function relayout(buffer, project, dstBed) {
     const s = plateRect(srcBed, k, n), d = plateRect(dstBed, k, n);
     let dx = (d.x0 + d.x1) / 2 - (s.x0 + s.x1) / 2, dy = (d.y0 + d.y1) / 2 - (s.y0 + s.y1) / 2;
     const U = { x0: Math.min(...its.map(w => w.bbox.x0)) + dx, x1: Math.max(...its.map(w => w.bbox.x1)) + dx, y0: Math.min(...its.map(w => w.bbox.y0)) + dy, y1: Math.max(...its.map(w => w.bbox.y1)) + dy };
-    if (U.x1 - U.x0 > d.x1 - d.x0 + 0.01 || U.y1 - U.y0 > d.y1 - d.y0 + 0.01) { tooBig.push({ plate: pi, w: Math.round(U.x1 - U.x0), d: Math.round(U.y1 - U.y0) }); continue; }
-    if (U.x0 < d.x0) dx += d.x0 - U.x0; else if (U.x1 > d.x1) dx -= U.x1 - d.x1;
-    if (U.y0 < d.y0) dy += d.y0 - U.y0; else if (U.y1 > d.y1) dy -= U.y1 - d.y1;
+    const wide = U.x1 - U.x0 > d.x1 - d.x0 + 0.01, deep = U.y1 - U.y0 > d.y1 - d.y0 + 0.01;
+    if (wide || deep) { tooBig.push({ plate: pi, w: Math.round(U.x1 - U.x0), d: Math.round(U.y1 - U.y0) }); if (!fitAll) continue; }
+    // (a too-big layout is centred on its plate in that direction)
+    if (wide) dx += (d.x0 + d.x1) / 2 - (U.x0 + U.x1) / 2; else if (U.x0 < d.x0) dx += d.x0 - U.x0; else if (U.x1 > d.x1) dx -= U.x1 - d.x1;
+    if (deep) dy += (d.y0 + d.y1) / 2 - (U.y0 + U.y1) / 2; else if (U.y0 < d.y0) dy += d.y0 - U.y0; else if (U.y1 > d.y1) dy -= U.y1 - d.y1;
     if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) continue;
     for (const w of its) { const it = project.items.find(x => x.index === w.index); updates[w.index] = compose(it.buildTransform, [1, 0, 0, 0, 1, 0, 0, 0, 1, dx, dy, 0]); moved++; }
   }
-  if (!moved || tooBig.length) return { buffer, moved: 0, tooBig };
+  if (!moved || (tooBig.length && !fitAll)) return { buffer, moved: 0, tooBig };
   const zip = await JSZip.loadAsync(buffer);
   zip.file(project.rootPath, setBuildTransforms(await zip.file(project.rootPath).async('string'), updates));
   return { buffer: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), moved, tooBig };

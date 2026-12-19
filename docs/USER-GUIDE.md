@@ -444,6 +444,8 @@ Also rate your prints (**Good / Had issues / Failed**): future recommendations l
 
 Most MakerWorld models are saved for Bambu Lab printers, which is why Snapmaker Orca often shows warnings when you open them. Open them in this app instead: it **converts them for the Snapmaker U1** automatically, keeps the designer's important settings (walls, infill, supports), and tells you what it changed.
 
+**Plates stay as they were.** A file with several plates keeps them all, with the same parts on each plate, in the same places and turned the same way: each plate's layout moves as a whole onto the matching U1 plate (Bambu printers' plates are bigger, so they're spaced further apart). If one plate's layout is bigger than the U1's 270 mm plate, it's centred on its plate and a note names it, so you can rearrange that plate before printing.
+
 **Text stays editable.** Labels and other text made with Bambu Studio's text tool are converted to Snapmaker Orca's own text format, so in Orca you can right-click a text part and change the words, font or size.
 
 ![A MakerWorld file converted for the U1](images/14-makerworld-converted.jpg)

@@ -166,6 +166,16 @@ function restoreObjectSettings(origXml, outXml, opts = {}) {
   return { xml: text, restored };
 }
 
+// moves each plate's objects onto the same plate of the target printer when the file's plate size differs (see above)
+async function keepPlates(buffer, project, ps, lib, target) {
+  const PL = require('./platelayout');
+  const src = PL.bedOf(ps);
+  let dst = null; try { dst = PL.bedOf(lib.flatten('machine', target)); } catch {}
+  if (!dst) { const B = getMachine().bed; dst = { x0: B.minX, x1: B.maxX, y0: B.minY, y1: B.maxY }; }
+  if (!src || ['x0', 'x1', 'y0', 'y1'].every(k => Math.abs(src[k] - dst[k]) < 0.01)) return null;
+  const r = await PL.relayout(buffer, { ...project, projectSettings: { printable_area: ps.printable_area } }, dst, { fitAll: true });
+  return r.moved ? r : null;
+}
 const sha = (...parts) => { const h = crypto.createHash('sha1'); for (const p of parts) h.update(p); return h.digest('hex'); };
 const first = (v, i = 0) => (Array.isArray(v) ? v[Math.min(i, v.length - 1)] : v);
 
@@ -352,6 +362,15 @@ class Slicer {
     if (vIdx != null && ps) {
       cliBuffer = await Slicer.stripToModel(originalBuffer);
       cliProject = await load3mf(cliBuffer);
+      // Without its settings the slicer no longer knows the file's plate size, so every object keeps its place on the
+      // old printer's plate grid (plates spaced 1.2 plate sizes apart): on a printer with smaller plates they then sit
+      // across two plates or off every plate. Each plate's objects are moved together, unturned, onto the matching
+      // plate here first (src/platelayout.js), the same as the slicer does itself for files it can read.
+      const moved = await keepPlates(cliBuffer, cliProject, ps, this.lib, target);
+      if (moved) {
+        cliBuffer = moved.buffer; cliProject = await load3mf(cliBuffer);
+        if (moved.tooBig.length) notes.push(moved.tooBig.map(t => `Plate ${t.plate}’s layout is ${t.w} × ${t.d} mm, bigger than the ${M.short || 'printer'}’s plate: it’s centred on its plate, so rearrange it before printing.`).join(' '));
+      }
     }
     // more filament numbers in use than the printer has toolheads (e.g. 1, 3 and 5 on a 4-toolhead U1):
     // renumber the ones in use to fit, so every part lands on a real toolhead
@@ -396,7 +415,9 @@ class Slicer {
     // (another nozzle size: the printer's own default for its nozzle, e.g. 0.30 mm on 0.6 mm nozzles)
     const procName = isU1 ? null : !sameNz ? this.lib.defaultProcess() : this.lib.processForLayer((ps && ps.layer_height ? +first(ps.layer_height) : 0.2) || 0.2);
     if (!same) {
-      const key = sha(cliBuffer, JSON.stringify(wanted), String(isU1), this.exe || '', target, opts.keepLayout ? 'v3-keep' : 'v2');
+      // a multi-plate project is never re-arranged either (plates stay as the designer laid them out)
+      const keep = !!opts.keepLayout || cliProject.plates.length > 1;
+      const key = sha(cliBuffer, JSON.stringify(wanted), String(isU1), this.exe || '', target, keep ? 'v3-keep' : 'v2');
       const dir = path.join(this.workDir, 'prepare', key);
       const out = path.join(dir, 'base.3mf'), raw = path.join(dir, 'converted.3mf');
       if (!fss.existsSync(out)) {
@@ -408,7 +429,7 @@ class Slicer {
         const filPaths = [];
         for (let i = 0; i < wanted.length; i++) filPaths.push(await this.writeJson(dir, `filament${i + 1}.json`, this.lib.flatten('filament', wanted[i])));
         const args = [...this.allowNewer(), '--load-filaments', filPaths.join(';')];
-        if (opts.keepLayout) args.unshift('--arrange=0');
+        if (keep) args.unshift('--arrange=0');
         if (!isU1) {
           const proc = this.lib.flatten('process', procName);
           delete proc.wipe_tower_filament; // crashes the CLI when loaded from a settings file

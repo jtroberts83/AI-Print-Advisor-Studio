@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.82.3
+- **Multi-plate Bambu Lab files open with their plates intact.** Newer Bambu files (H2S, H2C, H3C, P2S and others)
+  are converted without their own settings, so the slicer no longer knew their plate size. Their parts kept the
+  Bambu plate positions, which on the U1's smaller plates left parts across two plates or off every plate.
+  - Each plate's parts now move together onto the matching U1 plate first, not turned or rearranged. Older Bambu
+    files (X1, P1, A1) were already moved this way by the slicer.
+  - A multi-plate file is never auto-arranged during conversion.
+  - A plate whose layout is bigger than the U1's plate is centred on its plate, and a note names it.
+
 ## 2.82.2
 - **Export for Bambu Lab printers is now 1-for-1.** A multi-plate U1 project could come out with fewer plates, with
   parts packed together, overlapping and turned. Bambu Studio's converter rearranged everything because the Bambu

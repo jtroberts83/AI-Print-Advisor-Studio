@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const JSZip = require('jszip');
-const { load3mf } = require('../src/threemf');
+const { load3mf, plateMembership } = require('../src/threemf');
 const L = require('../src/platelayout');
 
 const U1 = { x0: 0.5, y0: 1, x1: 270.5, y1: 271 };
@@ -75,4 +75,28 @@ test('plate layout: the check catches merged plates, moved, turned and rearrange
   assert.ok(d.includes('2 plates became 1') && d.includes('c moved from plate 2 to plate 1') && d.includes('b was turned'));
   const c = JSON.parse(JSON.stringify(a)); c.items[1].x += 40;
   assert.deepStrictEqual(L.compareLayouts(a, c), ['b moved 40 mm on plate 1']);
+});
+
+test('plate layout: a multi-plate H3C file opened for the U1 lands plate by plate; a too-big plate is centred and named', async () => {
+  // (2.82.3: newer Bambu files are converted without their settings, so the slicer no longer knew their plate size and
+  // parts were left across two U1 plates or off every plate)
+  const H3C = { x0: 0, y0: 0, x1: 330, y1: 320 }, area = ['0x0', '330x0', '330x320', '0x320'];
+  const objs = [{ plate: 1, x: 40, y: 40, size: 240 }, { plate: 2, x: 290, y: 280 }, { plate: 2, x: 260, y: 280, turn: 30 }, { plate: 3, x: 10, y: 10, size: 300 }, { plate: 4, x: 150, y: 150 }];
+  const buf = await project(objs, 4, H3C, area);
+  const src = await load3mf(buf);
+  const before = await L.layoutOf(src);
+  assert.deepStrictEqual(before.items.map(x => x.plate), [1, 2, 2, 3, 4]);
+  // read on the U1's plate grid without moving: parts across two plates or off every plate
+  const onU1 = async (b) => { const p = await load3mf(await withBed(b, ['0.5x1', '270.5x1', '270.5x271', '0.5x271'])); const m = plateMembership(p); return p.items.map(it => m.get(it.index).where); };
+  assert.ok((await onU1(buf)).some(w => w !== 'inside'));
+  const r = await L.relayout(buf, src, U1, { fitAll: true });
+  assert.deepStrictEqual(r.tooBig, [{ plate: 3, w: 300, d: 300 }]);
+  const after = await L.layoutOf(await withBed(r.buffer, ['0.5x1', '270.5x1', '270.5x271', '0.5x271']));
+  assert.deepStrictEqual(L.compareLayouts(before, after), []);
+  assert.deepStrictEqual(await onU1(r.buffer), ['inside', 'inside', 'inside', 'partly', 'inside']);
+  // the too-big plate is centred on its own plate
+  const p3 = L.plateRect(U1, 2, 4), x3 = after.items[3].x + 150;
+  assert.ok(Math.abs(x3 - (p3.x0 + p3.x1) / 2) < 1e-6);
+  // without fitAll nothing moves
+  assert.strictEqual((await L.relayout(buf, src, U1)).moved, 0);
 });
