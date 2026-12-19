@@ -227,7 +227,7 @@
     for (const rec of message.records) {
       if (rec.recordType === 'url' || rec.recordType === 'absolute-url') {
         const url = dec.decode(rec.data);
-        if (/\/s\/[A-Za-z0-9_-]+/.test(url)) return openFromLink(url);
+        if (/\/[sf]\/[A-Za-z0-9_-]+/.test(url)) return openFromLink(url);   // a spool sticker or a filament card
       }
     }
     const base = { event: 'tag_scanned', status: 'unrecognized', decoder: null, spoolId: `uid:${uid}`, tag: { uid, type: 'MifareUltralight' }, filament: null, extras: null };

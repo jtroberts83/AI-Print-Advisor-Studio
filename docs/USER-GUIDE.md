@@ -318,6 +318,22 @@ Give any spool a tag that also tells other tools what's on it:
 - **NTAG203 and NTAG213 stickers** hold only 144 bytes, too little for either format. The app offers **Link it without writing**: scanning it then opens the spool in this app, but other tools won't know what it is.
 - A sticker that already has data on it asks before it's written over (you can turn that off in Settings). Bambu Lab, Snapmaker, Creality and QIDI tags (MIFARE Classic) are never written, and neither are a sticker's ID, lock, configuration or password pages, so a sticker can't be locked by accident.
 
+**NFC cards for every filament (batch)**
+
+To give each filament in stock its own NFC card (for example one card per rack slot), click **📶 Write NFC cards** at the top of the Filament screen. It goes through every filament in stock that doesn't have a checked card yet, in rack order (by type: PLA, PETG, PCTG, TPU, ABS…, then by color around the rainbow, the same order as the shelf labels), with no clicks needed:
+
+1. The filament comes up with its photo and name. **Hold a blank NTAG215 or NTAG216 card on the reader**: it's written straight away.
+2. **Lift the card off and tap it again**: the app reads it back and checks that it opens this filament.
+3. The next filament comes up by itself.
+
+Each filament in the list has two check marks, one for **written** and one for **read back and checked**, which turn green, and its own progress bar. Along the top: how many are verified, written and still to go, the % done, the typical time per card, the time left, the time so far, cards per hour, how many worked first time, and how many cards were used.
+
+- A card that already has data on it is never written over: the app says what's on it (for example a card you just wrote for another filament) and waits for a blank one.
+- If a write doesn't finish or the card reads back wrong, the same card is written again.
+- **Pause**, **Skip this one** and clicking a filament in the list are there if you need them. Close it any time: the cards written so far stay linked, and opening it again carries on where you stopped.
+- Filaments missing a nozzle temperature or material type are skipped and listed, so you can fix them and open it again.
+- Scanning a card later, on the PC's reader or with your phone, opens its filament (its photo, settings and spools). The filament's window shows **📶 NFC card ✓**; click **×** there to unlink it.
+
 **Your filament on your phone**
 
 Open your filament library on your phone (iPhone or Android) while you're at home, in the phone's web browser:

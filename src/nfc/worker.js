@@ -4,7 +4,9 @@
 //
 // Messages in (from src/nfc.js):
 //   { type:'config', pcsc: bool, reader: 'name filter', serialPort: '' | 'auto' | 'COM5' }
-//   { type:'write', id, format, filament, overwriteUid?, overwriteAny?, timeoutMs }   arm: the next tag placed gets written
+//   { type:'write', id, format, filament, overwriteUid?, overwriteAny?, keepPresent?, timeoutMs }   arm: the next tag placed gets written
+//     (keepPresent: a tag already on the reader isn't written; only the next one placed. The batch card writer uses it
+//     so the card just written and checked, or a used card that was refused, isn't taken again)
 //   { type:'cancel-write', id }      { type:'list-ports', id }      { type:'test-port', id, port }      { type:'stop' }
 // Messages out:
 //   { type:'status', state, readers, error? }     state: off | starting | no_service | no_reader | watching | error
@@ -199,9 +201,9 @@ function onMessage(m) {
   } else if (m.type === 'write') {
     if (writeJob) finishWrite({ status: 'cancelled' });
     try { encodeTag(m.format, m.filament, 0); } catch (e) { return send({ type: 'write-result', id: m.id, status: 'error', message: e.message }); }
-    writeJob = { id: m.id, format: m.format, filament: m.filament, overwriteUid: m.overwriteUid || null, overwriteAny: !!m.overwriteAny,
+    writeJob = { id: m.id, format: m.format, filament: m.filament, overwriteUid: m.overwriteUid || null, overwriteAny: !!m.overwriteAny, keepPresent: !!m.keepPresent,
       expires: Date.now() + Math.min(Math.max(+m.timeoutMs || 60000, 5000), 300000) };
-    present.clear();   // a sticker already on the reader counts
+    if (!m.keepPresent) present.clear();   // a sticker already on the reader counts
   } else if (m.type === 'cancel-write') {
     if (writeJob && (!m.id || m.id === writeJob.id)) finishWrite({ status: 'cancelled' });
   } else if (m.type === 'list-ports') {

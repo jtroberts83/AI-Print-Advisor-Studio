@@ -168,10 +168,10 @@ class TagReader extends EventEmitter {
   }
 
   // Arm a write: the next sticker tapped gets the filament. Resolves with the outcome (see cleanWrite).
-  write({ format, filament, overwriteUid, overwriteAny = false, timeoutMs = 90000 }) {
+  write({ format, filament, overwriteUid, overwriteAny = false, keepPresent = false, timeoutMs = 90000 }) {
     if (this.writeId) this.cancelWrite();
     const id = `write-${this.seq + 1}`;   // the id request() is about to use
-    const p = this.request('write', { type: 'write', format, filament, overwriteUid, overwriteAny: !!overwriteAny, timeoutMs }, timeoutMs + 5000);
+    const p = this.request('write', { type: 'write', format, filament, overwriteUid, overwriteAny: !!overwriteAny, keepPresent: !!keepPresent, timeoutMs }, timeoutMs + 5000);
     this.writeId = this.child ? id : null;
     return p.finally(() => { if (this.writeId === id) this.writeId = null; });
   }

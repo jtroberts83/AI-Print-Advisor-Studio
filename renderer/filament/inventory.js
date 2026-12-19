@@ -789,12 +789,16 @@ function startTagScanning() {
   if (pending) onTag(pending);
 }
 function onTag(scan) {
+  if (cb) return cbScan(scan);   // the batch card writer is checking cards
   if (!screenOpen() && nfc.openAnywhere === false) return;   // the app window shows a note instead
   if (!scan || scan.status === 'read_error') return toast('Couldn’t read that tag. Hold the spool still on the reader and try again.', 4000);
   if (shot && shot.busy) return toast('A spool tag was scanned. Scan it again once Claude has finished reading.', 5000);
   if ($('#overlay').classList.contains('open') && $('#addForm')) return toast('A spool tag was scanned. Finish or cancel adding the filament, then scan it again.', 5000);
   const s = T.spoolForTag(state.spools, scan.spoolId);
   if (s) return showScannedSpool(s);
+  // a filament's NFC card (written by Write NFC cards): its filament opens
+  const own = window.CardBatch.filamentForTag(state.fil, scan.spoolId), of = own && allFilaments().find(x => x.id === own.fid);
+  if (of) { if (shot) { shot.urls.forEach(u => URL.revokeObjectURL(u)); shot = null; } tagScan = null; openDetail(of.id); return toast(`${of.color}: ${of.brand} ${of.type} · ${of.qty} spool${of.qty === 1 ? '' : 's'} in stock`, 3500); }
   openTagDialog(scan);
 }
 function showScannedSpool(s) {
@@ -1068,6 +1072,7 @@ async function startTagWrite(s, overwriteUid) {
   renderSpoolBox();
 }
 function onWriteProgress(p) {
+  if (cb) return cbWriteProgress(p);
   if (!tagWrite || !p) return;
   if (p.status === 'not-writable') tagWrite.msg = p.message || 'That tag can’t be written.';
   else if (p.status === 'writing') tagWrite.phase = 'writing';
@@ -1131,7 +1136,7 @@ function renderSpoolBox() {
   const locOpts = sel => `<option value="">— no location —</option>` + state.locations.map(l => `<option value="${l.id}" ${l.id === sel ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
   const visible = f.spools.filter(s => s.status !== 'archived' || openPanel?.showArchived);
   box.innerHTML = `<h3>Spools <span class="muted" style="font-weight:500;font-size:14px">${f.qty} in stock${f.ordered ? ` · ${f.ordered} on order` : ''} · ${fmtKg(f.remG)} left</span>
-      <span class="spacer"></span>${f.ordered > 1 ? `<button class="btn small primary" data-arrived-all title="They came: mark all ${f.ordered} spools on order as Sealed (in stock)">📦 All ${f.ordered} arrived</button>` : ''}<button class="btn small" data-tagwrite-fil title="Write this filament to a blank NFC sticker">🏷 Write NFC tag</button><button class="btn small" data-addspool>+ Add spool</button>
+      <span class="spacer"></span>${f.ordered > 1 ? `<button class="btn small primary" data-arrived-all title="They came: mark all ${f.ordered} spools on order as Sealed (in stock)">📦 All ${f.ordered} arrived</button>` : ''}${(f.fx.cards || []).length ? `<span class="cardmark" title="${esc(f.fx.cards.map(c => `NFC card ${c.id.replace(/^uid:/, '')}${c.verified ? ', checked ' + fmtDate(c.verified.slice(0, 10)) : ', not checked yet'}`).join('\n'))}: scanning it opens this filament">📶 NFC card${f.fx.cards.some(c => c.verified) ? ' ✓' : ''}<button class="x2" data-unlink-card="${esc(f.fx.cards[f.fx.cards.length - 1].id)}" title="Unlink this card (it no longer opens this filament)">×</button></span>` : ''}<button class="btn small" data-tagwrite-fil title="Write this filament to a blank NFC sticker">🏷 Write NFC tag</button><button class="btn small" data-addspool>+ Add spool</button>
       ${f.stock.length ? `<button class="btn small" data-labels-fil>Print labels</button>` : ''}</h3>
     ${visible.map(s => {
       const lvl = lowLevel(s);
@@ -1807,6 +1812,8 @@ $('#overlay').addEventListener('click', e => {
   }
   if (t.closest('[data-addspool]')) { newSpool(openFid, { how:'manual' }); persist(); renderSpoolBox(); return toast('Spool added'); }
   if (t.closest('[data-labels-fil]')) return printLabels(spoolsOf(openFid).filter(x => IN_STOCK.has(x.status)).map(x => x.id));
+  const uc = t.closest('[data-unlink-card]');
+  if (uc && openFid) { window.CardBatch.unlinkCard(state.fil, openFid, uc.dataset.unlinkCard); persist(); renderSpoolBox(); return toast('NFC card unlinked'); }
   if (t.closest('[data-toggle-arch]')) { openPanel = { ...(openPanel || {}), showArchived: !openPanel?.showArchived }; return renderSpoolBox(); }
   if (t.closest('[data-tagwrite-fil]')) {
     const sp = spoolsOf(openFid).filter(x => x.status !== 'archived');
@@ -3018,6 +3025,311 @@ if (!PHONE) {
   setTimeout(() => { if (screenShown()) askOrders(); }, 800);
   setInterval(() => { if (screenShown() && !document.hidden) askOrders(); }, 6 * 3600e3);
 }
+
+// ======================================================================
+// Batch NFC card writer (2.83): one NFC card (NTAG215/216) for each filament in stock, written and then checked by
+// reading it back, one after the other with no clicks: hold a blank card on the reader (written), lift it, tap it again
+// (checked), and the next filament comes up. Rack order: type, then rainbow color (the shelf label order). A card is
+// linked to its filament (state.fil[fid].cards, cardbatch.js): scanning it later opens that filament.
+// ======================================================================
+const CB = window.CardBatch;
+let cb = null;   // the open batch: { items, i, phase, msg, started, tries, cards, paused, token, fmap, already }
+const CB_ICON_CHECK = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11"/><path d="M6.5 12.5l3.6 3.6 7.4-8"/></svg>';
+const cbItem = () => (cb ? cb.items[cb.i] : null);
+const cbFil = (it) => cb.fmap[it.fid];
+const cbName = (f) => `${f.brand} ${f.line}${f.line.includes(f.type) ? '' : ' ' + f.type} · ${f.color}`;
+// can this filament be written? → null, or why not (it's skipped and listed)
+function cbProblem(f) {
+  if (f.type === 'Other') return 'No material type: set it with Edit filament';
+  const tf = tagFilament(f);
+  if (!tf.nozzleMin) return 'No nozzle temperature: add it on the filament’s card';
+  if (!/^#?[0-9a-f]{6}$/i.test(String(tf.hex || ''))) return 'No swatch color';
+  return null;
+}
+function openCardBatch() {
+  if (PHONE) return;
+  if (nfc.tour) return toast('Writing NFC cards is off in the guided tour.', 4000);
+  const fils = allFilaments();
+  const fmap = Object.fromEntries(fils.map(f => [f.id, f]));
+  const plan = CB.plan(fils, state.fil, LB.groupByType);
+  const items = plan.map(p => {
+    const why = cbProblem(fmap[p.fid]);
+    return { fid: p.fid, type: p.type, state: why ? 'skip' : p.resume ? 'written' : 'todo', uid: p.resume || null, why, fails: 0 };
+  });
+  cb = { items, i: -1, phase: 'ready', msg: '', started: 0, tries: 0, cards: 0, paused: false, token: 0, fmap, first: true,
+    already: CB.carded(fils, state.fil) };
+  let box = $('#cardBatch');
+  if (!box) { box = document.createElement('div'); box.id = 'cardBatch'; box.className = 'cbwrap'; document.body.appendChild(box); }
+  box.classList.add('open');
+  cbRenderAll();
+  if (!nfc.enabled || nfc.state !== 'watching') { cb.phase = 'noreader'; cbStage(); return; }
+  cbNext(true);
+  cb.tick = setInterval(() => { if (cb && !document.hidden) cbKpis(); }, 1000);
+}
+function closeCardBatch() {
+  if (!cb) return;
+  cb.token++;
+  api.nfcWriteCancel?.();
+  clearInterval(cb.tick); clearTimeout(cb.later);
+  cb = null;
+  $('#cardBatch')?.classList.remove('open');
+  render();
+}
+// the next filament to do (from the current one on), or the end
+function cbNext(fromStart) {
+  clearTimeout(cb.later);
+  const n = cb.items.length;
+  const start = fromStart ? 0 : cb.i + 1;
+  let k = -1;
+  for (let j = 0; j < n; j++) { const x = (start + j) % n; if (cb.items[x].state === 'todo' || cb.items[x].state === 'written') { k = x; break; } }
+  const prev = cb.i;
+  if (k < 0) { cb.i = -1; cb.phase = 'finished'; api.nfcWriteCancel?.(); if (prev >= 0) cbRow(prev); cbStage(); cbKpis(); return; }
+  cb.i = k;
+  if (prev >= 0 && prev !== k) cbRow(prev);
+  cbGo();
+}
+// start (or restart) the current filament's step: write, or check a card already written
+function cbGo() {
+  const it = cbItem(); if (!it || cb.paused) return;
+  if (!cb.started) cb.started = Date.now();
+  it.t0 ||= Date.now();
+  cb.msg = '';
+  if (it.state === 'written') { cb.phase = 'verify'; api.nfcWriteCancel?.(); }
+  else cbArm();
+  cbRow(cb.i); cbStage(); cbKpis(); cbButtons();
+  $('#cardBatch')?.querySelector(`[data-cbi="${cb.i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+// wait for a card and write it (overwriteUid: this card may be written over: a failed write or check of this filament)
+async function cbArm(overwriteUid = null) {
+  const it = cbItem(), f = cbFil(it), token = ++cb.token;
+  cb.phase = 'arm';
+  const first = cb.first || !!overwriteUid; cb.first = false;
+  let r;
+  try { r = await api.nfcWrite({ filament: tagFilament(f), fid: f.id, batch: true, first, overwriteUid }); }
+  catch (e) { r = { status: 'error', message: ipcMessage(e) }; }
+  if (!cb || token !== cb.token || cbItem() !== it) return;   // closed, paused, skipped meanwhile
+  r = r || { status: 'error' };
+  if (r.status === 'written') {
+    const id = r.spoolId || `uid:${r.uid}`;
+    CB.linkCard(state.fil, state.spools, f.id, id, nowISO());
+    persist();
+    Object.assign(it, { state: 'written', uid: id });
+    cb.cards++;
+    cb.phase = 'written'; cb.msg = '';
+    cbRow(cb.i); cbStage(); cbKpis();
+    cb.later = setTimeout(() => { if (cb && cbItem() === it && cb.phase === 'written') { cb.phase = 'verify'; cbStage(); cbRow(cb.i); } }, 1100);
+    return;
+  }
+  if (r.status === 'timeout') return cbArm(overwriteUid);   // still waiting: keep going
+  if (r.status === 'cancelled') return;
+  if (r.status === 'confirm') {
+    const own = CB.filamentForTag(state.fil, `uid:${r.uid}`), of = own && cb.fmap[own.fid];
+    cb.msg = of ? `That card is already ${of.color} (${of.brand} ${of.type}). Put it aside and use a blank card.` : `That card already has data on it (${r.existing || 'something'}). Use a blank card.`;
+  } else if (r.status === 'too-small') cb.msg = 'That card is too small for the filament’s details (an NTAG213?). Use an NTAG215 or NTAG216 card.';
+  else if (r.uid) {
+    // a write that failed half way: the same card may be written over (it holds a broken record now)
+    it.fails++; cb.tries++;
+    if (it.fails < 3) { cb.msg = `Writing didn’t finish (${r.message || 'the card moved'}). Hold the card flat and still on the reader.`; cbStage(); cbKpis(); return cbArm(r.uid); }
+    cb.msg = `This card keeps failing (${r.message || 'error'}). Put it aside and use another blank card.`;
+    it.fails = 0;
+  } else {
+    // the filament itself can't be written (e.g. a material other readers don't know): skip it and say why
+    Object.assign(it, { state: 'skip', why: r.message || 'Couldn’t be written' });
+    cbRow(cb.i);
+    toast(`Skipped ${f.color}: ${it.why}`, 5000);
+    return cbNext();
+  }
+  cbStage();
+  cbArm();
+}
+function cbWriteProgress(p) {
+  if (!cb || !p || cb.phase !== 'arm') return;
+  if (p.status === 'writing') { cb.phase = 'writing'; cb.msg = ''; cbRow(cb.i); cbStage(); }
+  else if (p.status === 'not-writable') { cb.msg = p.message || 'That tag can’t be written.'; cbStage(); }
+}
+// a card was tapped while the batch is open (only checks reach here: while waiting to write, the reader writes)
+function cbScan(scan) {
+  const it = cbItem();
+  if (!it || cb.phase !== 'verify') {
+    if (cb.phase === 'written') return;   // the card still on the reader right after writing
+    return;
+  }
+  const f = cbFil(it);
+  const v = CB.verifyScan(scan, { id: it.uid, fid: f.id, tag: tagFilament(f) }, CB.filamentForTag(state.fil, scan && scan.spoolId));
+  if (v.ok) {
+    CB.markVerified(state.fil, f.id, it.uid, nowISO());
+    persist();
+    Object.assign(it, { state: 'done', ms: Date.now() - (it.t0 || Date.now()) });
+    cb.phase = 'success'; cb.msg = '';
+    cbRow(cb.i); cbStage(); cbKpis();
+    cb.later = setTimeout(() => { if (cb && cb.phase === 'success' && cbItem() === it) cbNext(); }, 1600);
+    return;
+  }
+  if (v.other) { cb.msg = v.why; return cbStage(); }
+  // it reads back wrong: write this card again
+  cb.tries++;
+  cb.msg = `${v.why} Writing it again: keep it on the reader.`;
+  cbArm(it.uid);
+  cbRow(cb.i); cbStage(); cbKpis();
+}
+function cbSkip() {
+  const it = cbItem(); if (!it) return;
+  cb.token++; api.nfcWriteCancel?.();
+  Object.assign(it, { state: 'skip', why: 'Skipped' });
+  cbRow(cb.i);
+  cbNext();
+}
+function cbPause(on) {
+  if (!cb) return;
+  cb.paused = on;
+  if (on) { cb.token++; api.nfcWriteCancel?.(); clearTimeout(cb.later); cbStage(); }
+  else if (cb.phase === 'finished') cbStage();
+  else cbGo();
+  cbButtons();
+}
+function cbJump(i) {
+  const it = cb.items[i]; if (!it || i === cb.i) return;
+  if (it.state === 'skip') Object.assign(it, { state: it.uid ? 'written' : 'todo', why: null });
+  if (it.state === 'done') return;
+  cb.token++; api.nfcWriteCancel?.();
+  const prev = cb.i; cb.i = i; if (prev >= 0) cbRow(prev);
+  if (cb.phase === 'finished') cb.phase = 'arm';
+  cb.paused = false; cbButtons();
+  cbGo();
+}
+
+// ---- drawing ------------------------------------------------------------------------------------------------------
+// a row's own progress: 0 waiting · 12 hold a card · 55 writing · 60 written · 80 checking · 100 checked
+function cbRowPct(it, cur) {
+  if (it.state === 'done') return 100;
+  if (it.state === 'skip') return 0;
+  if (!cur) return it.state === 'written' ? 60 : 0;
+  return { arm: 12, writing: 50, written: 60, verify: 78, success: 100 }[cb.phase] ?? (it.state === 'written' ? 60 : 0);
+}
+function cbRowHtml(it, i) {
+  const f = cbFil(it), cur = i === cb.i && cb.phase !== 'finished';
+  const w = it.state === 'written' || it.state === 'done', v = it.state === 'done';
+  const pct = cbRowPct(it, cur);
+  const busy = cur && (cb.phase === 'writing' || cb.phase === 'verify');
+  return `<div class="cbrow st-${it.state}${cur ? ' cur' : ''}" data-cbi="${i}" title="${esc(it.why || (it.state === 'done' ? 'Written and checked' : 'Click to do this one now'))}">
+    <span class="cbthumb">${f.img ? `<img loading="lazy" src="${esc(f.img)}" alt="">` : ''}${itemSwatch(f, 'cbsw')}</span>
+    <span class="cbname"><b>${esc(f.color)}</b><span class="muted">${esc(f.brand)} ${esc(f.line)}${it.state === 'skip' ? ` · <span class="cbwhy">${esc(it.why || 'Skipped')}</span>` : ''}</span>
+      <span class="cbbar${busy ? ' busy' : ''}"><i style="width:${pct}%"></i></span></span>
+    <span class="cbchk${w ? ' on' : ''}${cur && cb.phase === 'writing' ? ' spin' : ''}" title="Written">${CB_ICON_CHECK}</span>
+    <span class="cbchk${v ? ' on' : ''}${cur && cb.phase === 'verify' ? ' spin' : ''}" title="Read back and checked">${CB_ICON_CHECK}</span>
+  </div>`;
+}
+function cbRow(i) {
+  const el = $('#cardBatch')?.querySelector(`[data-cbi="${i}"]`); if (!el || !cb.items[i]) return;
+  const tmp = document.createElement('div'); tmp.innerHTML = cbRowHtml(cb.items[i], i);
+  el.replaceWith(tmp.firstElementChild);
+}
+function cbRenderAll() {
+  const groups = [];
+  cb.items.forEach((it, i) => { const g = groups[groups.length - 1]; if (g && g.type === it.type) g.idx.push(i); else groups.push({ type: it.type, idx: [i] }); });
+  $('#cardBatch').innerHTML = `<div class="cbpanel" role="dialog" aria-label="Write NFC cards" data-no-gloss>
+    <div class="cbhead"><h2>📶 Write NFC cards <span class="muted">· one for each filament, in rack order</span></h2><span class="spacer"></span>
+      <span id="cbBtns"></span><button class="btn icon" data-cb-close title="Close (your progress is kept: open it again to carry on)">×</button></div>
+    <div class="cbkpis" id="cbKpis"></div>
+    <div class="cbtotal"><div class="cbtbar"><i class="w" id="cbBarW"></i><i class="v" id="cbBarV"></i></div><span id="cbBarTxt"></span></div>
+    <div class="cbbody">
+      <div class="cbstage" id="cbStage"></div>
+      <div class="cblist" id="cbList">${cb.items.length ? groups.map(g => `<div class="cbgroup"><h4>${esc(g.type)} <span class="muted">${g.idx.length}</span></h4>${g.idx.map(i => cbRowHtml(cb.items[i], i)).join('')}</div>`).join('')
+        : '<div class="empty">Every filament in stock already has a checked NFC card.</div>'}</div>
+    </div></div>`;
+  cbButtons(); cbStage(); cbKpis();
+}
+function cbButtons() {
+  const b = $('#cbBtns'); if (!b || !cb) return;
+  const live = cb.phase !== 'finished' && cb.phase !== 'noreader' && cb.i >= 0;
+  b.innerHTML = live ? `${cb.paused ? '<button class="btn primary" data-cb-pause="0">▶ Resume</button>' : '<button class="btn" data-cb-pause="1">⏸ Pause</button>'}<button class="btn" data-cb-skip title="Skip this filament (no card for it now)">Skip this one</button>` : '';
+}
+function cbKpis() {
+  if (!cb) return;
+  const s = CB.stats(cb.items, { started: cb.started, now: Date.now(), tries: cb.tries, cards: cb.cards });
+  const k = (v, l, cls = '', tip = '') => `<div class="cbk ${cls}" title="${esc(tip)}"><b>${v}</b><span>${l}</span></div>`;
+  $('#cbKpis').innerHTML = [
+    k(`${s.verified}<small>/${s.total - s.skipped}</small>`, 'Verified', 'good', 'Written, read back and checked'),
+    k(s.written, 'Written', '', 'Cards written in this batch (checked or waiting for their check)'),
+    k(s.todo, 'To go'),
+    k(`${s.pct}%`, 'Done', 'accent'),
+    k(s.perCardMs ? CB.dur(s.perCardMs) : '—', 'Per card', '', 'Typical time per filament (write + check), from the last 10'),
+    k(s.etaMs ? CB.dur(s.etaMs) : '—', 'Time left', '', 'At the time per card so far'),
+    k(s.elapsedMs >= 1000 ? CB.dur(s.elapsedMs) : '—', 'Elapsed'),
+    k(s.perHour || '—', 'Per hour'),
+    k(`${s.firstTry}%`, 'First try', s.tries ? 'warn' : '', `${s.tries} card${s.tries === 1 ? '' : 's'} had to be written or checked again`),
+    k(s.cards, 'Cards used', '', 'Blank cards written this session'),
+    ...(s.skipped ? [k(s.skipped, 'Skipped', 'warn', 'Not written (see the reason on each one): fix it and open this again, or click one to do it now')] : []),
+    ...(cb.already ? [k(cb.already, 'Had cards', '', 'Filaments in stock that already had a checked card before this batch')] : []),
+  ].join('');
+  const den = Math.max(1, s.total - s.skipped);
+  $('#cbBarW').style.width = `${100 * s.written / den}%`;
+  $('#cbBarV').style.width = `${100 * s.verified / den}%`;
+  $('#cbBarTxt').textContent = `${s.verified} of ${s.total - s.skipped} filaments done${s.etaMs ? ` · about ${CB.dur(s.etaMs)} to go` : ''}`;
+}
+// the big panel: the filament being written, a picture of the reader and the one thing to do now
+function cbStage() {
+  const box = $('#cbStage'); if (!box || !cb) return;
+  if (cb.phase === 'noreader') {
+    box.innerHTML = `<div class="cbmsg"><div class="cbbig">📶</div><h3>The NFC reader isn’t ready</h3>
+      <p>${esc(!nfc.enabled ? 'Turn on spool tags in Settings, and pick your reader (the Arduino or a USB NFC reader).' : nfc.error || NFC_TEXT[nfc.state] || 'Waiting for the reader.')}</p>
+      <button class="btn primary" data-cb-settings>Reader settings…</button> <button class="btn" data-cb-retry>Try again</button></div>`;
+    return;
+  }
+  if (cb.phase === 'finished') {
+    const s = CB.stats(cb.items, { started: cb.started, now: Date.now(), tries: cb.tries });
+    const skipped = cb.items.filter(x => x.state === 'skip');
+    box.innerHTML = `<div class="cbmsg cbdone"><div class="cbconfetti">${Array.from({ length: 28 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 7) * 0.12}s;--c:${['#e53e3e','#dd6b20','#d69e2e','#38a169','#3182ce','#805ad5','#d53f8c'][i % 7]}"></i>`).join('')}</div>
+      <div class="cbburst">${CB_ICON_CHECK}</div>
+      <h3>${s.verified ? 'All done!' : 'Nothing left to write'}</h3>
+      <p>${s.verified} card${s.verified === 1 ? '' : 's'} written and checked${s.elapsedMs >= 1000 ? ` in ${CB.dur(s.elapsedMs)}` : ''}.${cb.already ? ` ${cb.already} filament${cb.already === 1 ? '' : 's'} already had one.` : ''}</p>
+      ${skipped.length ? `<p class="muted">${skipped.length} skipped: ${skipped.slice(0, 6).map(x => esc(cbFil(x).color)).join(', ')}${skipped.length > 6 ? '…' : ''}. Click one in the list to write it now.</p>` : ''}
+      <p class="muted">Scanning a card on the reader, or with your phone, opens its filament.</p>
+      <button class="btn primary" data-cb-close>Close</button></div>`;
+    cbButtons();
+    return;
+  }
+  const it = cbItem(); if (!it) return;
+  const f = cbFil(it), tf = tagFilament(f);
+  const deg = (a, b) => (a ? `${a}${b && b !== a ? '–' + b : ''} °C` : '');
+  const idx = cb.items.filter(x => x.state !== 'skip').indexOf(it) + 1, of = cb.items.filter(x => x.state !== 'skip').length;
+  const ph = cb.paused ? 'paused' : cb.phase;
+  const STEP = {
+    arm: ['Hold a blank card on the reader', 'It’s written as soon as it touches the reader.'],
+    writing: ['Writing…', 'Keep the card still on the reader.'],
+    written: ['Written ✓', 'Now let’s check it.'],
+    verify: ['Lift the card off, then tap it again', 'Reading it back to check it opens this filament.'],
+    success: ['Verified ✓', 'Next filament coming up…'],
+    paused: ['Paused', 'Click Resume to carry on.'],
+  }[ph] || ['', ''];
+  const nxt = cb.items.slice(cb.i + 1).find(x => x.state === 'todo' || x.state === 'written');
+  box.innerHTML = `<div class="cbfil">
+      <div class="cbphoto">${f.img ? `<img src="${esc(f.img)}" alt="">` : itemSwatch(f, 'big-swatch')}<span class="cbsw2">${itemSwatch(f, '')}</span></div>
+      <div class="cbinfo"><div class="muted">Card ${idx} of ${of} · ${esc(f.type)}</div>
+        <h3>${esc(f.color)}</h3><div class="cbsub">${esc(cbName(f))}</div>
+        <div class="cbfacts">${[f.finish, fmtKg(f.grams), tf.nozzleMin ? `nozzle ${deg(tf.nozzleMin, tf.nozzleMax)}` : '', tf.bedMin ? `bed ${deg(tf.bedMin, tf.bedMax)}` : '', f.qty ? `${f.qty} spool${f.qty === 1 ? '' : 's'}` : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>
+        <div class="cbsteps"><span class="${it.state === 'written' || it.state === 'done' ? 'on' : ph === 'arm' || ph === 'writing' ? 'now' : ''}">${CB_ICON_CHECK} Write</span><span class="${it.state === 'done' ? 'on' : ph === 'verify' ? 'now' : ''}">${CB_ICON_CHECK} Read back</span></div>
+      </div></div>
+    <div class="cbanim ph-${ph}">
+      <div class="cbreader"><span class="cbwaves"><i></i><i></i><i></i></span><span class="cbcard"><span class="cbcardsw" style="background:${swatchBg(f.hex)}"></span><span class="cbchip"></span></span><span class="cbpad">NFC</span>
+        ${ph === 'success' ? `<span class="cbok">${CB_ICON_CHECK}</span>` : ''}</div>
+      <div class="cbstep"><h3>${STEP[0]}</h3><p class="muted">${STEP[1]}</p>${cb.msg ? `<div class="cbwarn">${esc(cb.msg)}</div>` : ''}</div>
+    </div>
+    ${nxt && nxt !== it ? `<div class="cbnext muted">Next: ${itemSwatch(cbFil(nxt), '')} ${esc(cbFil(nxt).color)} <span>(${esc(cbFil(nxt).brand)} ${esc(cbFil(nxt).type)})</span></div>` : ''}`;
+}
+document.addEventListener('click', e => {
+  if (!cb || !e.target.closest('#cardBatch')) return;
+  const t = e.target;
+  if (t.closest('[data-cb-close]')) return closeCardBatch();
+  if (t.closest('[data-cb-skip]')) return cbSkip();
+  const p = t.closest('[data-cb-pause]'); if (p) return cbPause(p.dataset.cbPause === '1');
+  if (t.closest('[data-cb-settings]')) return window.parent.__openNfcSettings?.();
+  if (t.closest('[data-cb-retry]')) { closeCardBatch(); return openCardBatch(); }
+  const r = t.closest('[data-cbi]'); if (r) return cbJump(+r.dataset.cbi);
+});
+document.addEventListener('keydown', e => { if (cb && e.key === 'Escape') { e.stopPropagation(); closeCardBatch(); } }, true);
+if (PHONE) $('#cardsBtn')?.remove();
+else $('#cardsBtn')?.addEventListener('click', () => openCardBatch());
 
 render();
 startTagScanning();

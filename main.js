@@ -2467,7 +2467,10 @@ ipcMain.handle('nfc-test-port', async (_e, port) => {
   return (await Nfc.testPort(port.toUpperCase())) || { ok: false, error: 'The tag reader didn’t answer.' };
 });
 // Write a filament to the next blank sticker tapped. filament: see src/nfc/encoders.js normalize()
-ipcMain.handle('nfc-write', async (_e, { filament, overwriteUid, spool } = {}) => {
+// fid: a filament card (the batch card writer): the link opens the filament, not a spool. batch: never writes over a
+// card that has data (except overwriteUid), waits up to 5 minutes, and a card already on the reader isn't taken
+// unless first (the first card of a batch may already be lying on the reader)
+ipcMain.handle('nfc-write', async (_e, { filament, overwriteUid, spool, fid, batch, first } = {}) => {
   if (DEMO) throw new Error('not in the tour');
   const n = nfcConfig(await readConfig());
   if (!n.enabled) return { status: 'error', message: 'Turn on spool tags in Settings first.' };
@@ -2478,6 +2481,8 @@ ipcMain.handle('nfc-write', async (_e, { filament, overwriteUid, spool } = {}) =
   const uid = typeof overwriteUid === 'string' && /^[0-9A-F]{8,20}$/.test(overwriteUid) ? overwriteUid : null;
   // with phone access on, the sticker also links to the spool's page, so tapping it with a phone opens the spool
   if (phoneCfg.stickerLinks && Phone.http && typeof spool === 'string' && /^[A-Za-z0-9_-]{1,24}$/.test(spool)) f.link = `${Phone.linkBase()}/s/${spool}`;
+  if (phoneCfg.stickerLinks && Phone.http && typeof fid === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(fid)) f.link = `${Phone.linkBase()}/f/${fid}`;
+  if (batch) return Nfc.write({ format: n.writeFormat, filament: f, overwriteUid: uid, overwriteAny: false, keepPresent: !first, timeoutMs: 300000 });
   return Nfc.write({ format: n.writeFormat, filament: f, overwriteUid: uid, overwriteAny: !n.confirmOverwrite, timeoutMs: 90000 });
 });
 ipcMain.handle('nfc-write-cancel', () => { Nfc.cancelWrite(); return true; });

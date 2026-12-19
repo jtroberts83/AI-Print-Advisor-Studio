@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.83.0
+- **Write NFC cards for all your filaments in one go.** On the Filament screen, **📶 Write NFC cards** writes one NFC card
+  (NTAG215/216) for each filament in stock, not each spool. The filaments come up in rack order: by type (PLA, PETG,
+  PCTG, TPU, ABS…), then by color around the rainbow.
+  - No clicks needed. Hold a blank card on the reader and it's written. Lift it and tap it again, and it's read back and
+    checked. Then the next filament comes up by itself.
+  - Each filament shows its photo and name, two check marks (written, checked) that turn green, and its own progress bar.
+    Live stats along the top: verified, written, to go, % done, time per card, time left, cards per hour, first-try
+    rate and cards used. Animations show each step.
+  - A card that already has data is never written over: the app says what's on it and waits for a blank card. A write
+    that didn't finish, or a card that reads back wrong, is written again.
+  - Pause, skip, or close and carry on later.
+- Scanning one of these cards, on the PC's reader or with your phone, opens its filament. The filament's window shows
+  the card, with a button to unlink it.
+
 ## 2.82.3
 - **Multi-plate Bambu Lab files open with their plates intact.** Newer Bambu files (H2S, H2C, H3C, P2S and others)
   are converted without their own settings, so the slicer no longer knew their plate size. Their parts kept the
