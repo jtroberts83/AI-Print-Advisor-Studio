@@ -266,7 +266,7 @@ contextBridge.exposeInMainWorld('advisor', {
   phoneStatus: async () => ({ tour: true, enabled: false, running: false, devices: [] }), phoneSet: failing('generic'), phonePair: failing('generic'),
   tsPhoneLink: async () => ({ tour: true }), tsPhotosList: async () => [], tsPhotoData: async () => null, tsPhotosState: async () => [],
   tsPhotosRelease: async () => [], tsPhotosRemove: async () => [], onTsPhotos: () => {},
-  phoneRemove: async () => ({}), onPhoneStatus: () => () => {}, onFilamentChanged: () => () => {},
+  phoneRemove: async () => ({}), onPhoneStatus: () => () => {}, onFilamentChanged: () => () => {}, onGdriveStatus: () => () => {},
   onMonitor: () => () => {}, onMonitorFocus: () => () => {}, openMonitor: async () => false, monitorSettings: async () => ({ tour: true, notifications: { desktop: { events: {} }, ntfy: { events: {} }, email: { events: {}, milestones: [] } } }),
   monitorSet: failing('generic'), monitorTest: failing('generic'), monitorKeepalive: async () => ({ ok: false, status: 'Not in the tour.' }), monitorImportU1Studio: failing('generic'),
   openSettingsTab: async () => false, onOpenSettingsTab: () => {}, zoomGet: async () => 1, zoomSet: async () => 1, onZoom: () => {},

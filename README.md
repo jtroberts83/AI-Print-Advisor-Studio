@@ -197,6 +197,7 @@ Delete the app's folder. Your settings, filament and history are in `%APPDATA%\A
 - **Everything stays on your computer**: settings, filament, print history and models. No account, no server of ours.
 - **Your API key** is encrypted with Windows' own data protection and is only sent to Anthropic.
 - **Nothing goes to the AI unless you click an AI button.** Then it sends the model's measurements, a few pictures, the slicer settings and your recent print history.
+- **Google Drive (optional, off until you sign in):** only the filament library PDF is uploaded, to your own Drive, and the app can only see the files it made. Its sign-in is kept encrypted like the API key.
 - **Printers** are reached directly on your home network. Anything that would change a running print (pause, resume, cancel) asks you first.
 - **No tracking, ads or analytics.**
 

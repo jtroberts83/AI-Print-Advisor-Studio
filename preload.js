@@ -135,6 +135,18 @@ contextBridge.exposeInMainWorld('advisor', {
   filamentClaude: (body) => ipcRenderer.invoke('filament-claude', body),
   filamentFetch: (a) => ipcRenderer.invoke('filament-fetch', a),
   filamentOpenFolder: () => ipcRenderer.invoke('filament-open-folder'),
+  // the filament library PDF and its Google Drive copy (main.js "catalog-*", "gdrive-*")
+  catalogSettings: (patch) => ipcRenderer.invoke('catalog-settings', patch),
+  catalogExport: (o) => ipcRenderer.invoke('catalog-export', o),
+  catalogOpen: (file) => ipcRenderer.invoke('catalog-open', file),
+  gdriveStatus: () => ipcRenderer.invoke('gdrive-status'),
+  gdriveClient: (o) => ipcRenderer.invoke('gdrive-client', o),
+  gdriveConnect: () => ipcRenderer.invoke('gdrive-connect'),
+  gdriveDisconnect: () => ipcRenderer.invoke('gdrive-disconnect'),
+  gdriveAuto: (on) => ipcRenderer.invoke('gdrive-auto', on),
+  gdriveUpload: (o) => ipcRenderer.invoke('gdrive-upload', o),
+  gdriveOpen: () => ipcRenderer.invoke('gdrive-open'),
+  onGdriveStatus: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('gdrive-status', h); return () => ipcRenderer.removeListener('gdrive-status', h); },
   // 🛒 filament from your Amazon orders (main.js "amazon-*")
   amazonStores: () => ipcRenderer.invoke('amazon-stores'),
   amazonImport: (o) => ipcRenderer.invoke('amazon-import', o),

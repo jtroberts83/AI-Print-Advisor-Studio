@@ -4,6 +4,9 @@
 //                 storage locations and settings: everything the screen edits
 //   stock.json    what's on hand, written by the screen with every change; Color remix and the shopping check read it
 //   catalog.json  { orders, prices }: the purchase history imported from the old page's data.js (none for new users)
+//   library.json  every filament as the library PDF shows it (written by the screen with every change; see
+//                 renderer/filament/catalogpdf.js), so the PDF can be made when the screen isn't open
+//   pdf.json      the library PDF's settings (title, logo, theme, what to show)
 //   images/       product photos for those imported orders (<asin>.jpg)
 //   backups/      a copy of state.json per day for the last two weeks, plus one before every import
 const fs = require('fs');
@@ -51,7 +54,7 @@ class FilamentStore {
     return { catalog: { orders: Array.isArray(catalog.orders) ? catalog.orders : [], prices: catalog.prices || {} }, state: this.readJson('state.json', null), rev: this.savedRev };
   }
 
-  save({ state, stock, rev }) {
+  save({ state, stock, library, rev }) {
     if (!state || state.v !== 2 || typeof state.spools !== 'object' || !Array.isArray(state.custom)) throw new Error('the inventory data looks damaged, so it wasn’t saved.');
     if (!stock || !Array.isArray(stock.filaments)) throw new Error('the on-hand list is missing.');
     if (rev != null && rev !== this.rev) throw Object.assign(new Error('STALE: changed on another device in the meantime.'), { code: 'STALE' });
@@ -60,6 +63,7 @@ class FilamentStore {
       await this.dailyBackup();
       await this.writeAtomic('state.json', JSON.stringify(state));
       await this.writeAtomic('stock.json', JSON.stringify(stock, null, 1));
+      if (library && Array.isArray(library.items)) await this.writeAtomic('library.json', JSON.stringify(library));
     };
     this.writing = this.writing.then(run, run);
     const next = ++this.rev;
@@ -70,6 +74,12 @@ class FilamentStore {
       return { rev: next };
     });
   }
+
+  // the library as the PDF shows it ({ items, updated }), or null before the screen has saved one
+  library() { const l = this.readJson('library.json', null); return l && Array.isArray(l.items) ? l : null; }
+  async saveLibrary(library) { if (library && Array.isArray(library.items)) { await fsp.mkdir(this.dir, { recursive: true }); await this.writeAtomic('library.json', JSON.stringify(library)); } }
+  pdfSettings() { return this.readJson('pdf.json', null); }
+  async savePdfSettings(s) { await fsp.mkdir(this.dir, { recursive: true }); await this.writeAtomic('pdf.json', JSON.stringify(s)); }
 
   // the first save of each day keeps the previous state as that day's backup
   async dailyBackup() {
@@ -109,7 +119,7 @@ class FilamentStore {
     for (const n of images) await fsp.copyFile(path.join(sampleDir, 'images', n), path.join(this.imagesDir, n));
     await this.writeAtomic('catalog.json', JSON.stringify(catalog));
     if (state) await this.writeAtomic('state.json', JSON.stringify(state)); else await fsp.unlink(this.file('state.json')).catch(() => {});
-    await fsp.unlink(this.file('stock.json')).catch(() => {});   // the Filament screen writes it when it opens
+    await fsp.unlink(this.file('stock.json')).catch(() => {}); await fsp.unlink(this.file('library.json')).catch(() => {});   // the Filament screen writes it when it opens
     const spools = Object.values((state && state.spools) || {});
     await this.writeAtomic('samples.json', JSON.stringify({
       orders: (catalog.orders || []).map(orderKey), images,
@@ -150,7 +160,7 @@ class FilamentStore {
     } else {
       // nothing of your own: back to a brand-new library (the Filament screen starts a fresh one)
       await fsp.unlink(this.file('state.json')).catch(() => {});
-      await fsp.unlink(this.file('stock.json')).catch(() => {});
+      await fsp.unlink(this.file('stock.json')).catch(() => {}); await fsp.unlink(this.file('library.json')).catch(() => {});
     }
     const still = keep ? JSON.stringify(keep) : '';
     for (const n of marks.images || []) if (!still.includes(n)) await fsp.unlink(path.join(this.imagesDir, n)).catch(() => {});
@@ -215,7 +225,7 @@ class FilamentStore {
     if (b) await this.writeAtomic('state.json', JSON.stringify(b.state));
     else await fsp.unlink(this.file('state.json')).catch(() => {});
     // the screen reloads and writes the new on-hand list straight away
-    await fsp.unlink(this.file('stock.json')).catch(() => {});
+    await fsp.unlink(this.file('stock.json')).catch(() => {}); await fsp.unlink(this.file('library.json')).catch(() => {});
     return { orders: src.orders.length, photos: src.photos.length, spools: b ? Object.keys(b.state.spools).length : null };
   }
 }

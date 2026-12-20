@@ -527,6 +527,62 @@ table.review .note{font-size:11.5px;color:var(--warn);margin-top:3px}
 .cardmark .x2{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;padding:0 4px}
 @media (max-width:900px){.cbbody{grid-template-columns:1fr}.cblist{border-left:0;border-top:1px solid var(--border);max-height:45vh}.cbanim{flex-direction:column;text-align:center}.cbfil{flex-direction:column;text-align:center}.cbsteps,.cbfacts{justify-content:center}}
 @media (prefers-reduced-motion:reduce){.cbwrap *{animation-duration:.01s!important;animation-iteration-count:1!important}}
+
+/* ---- 📄 Library PDF (catalogpdf.js) ---- */
+.pdfwrap{position:fixed;inset:0;z-index:60;background:rgba(10,16,22,.55);display:flex;align-items:center;justify-content:center;padding:18px;animation:pdfIn .18s ease-out}
+@keyframes pdfIn{from{opacity:0}to{opacity:1}}
+.pdfpanel{background:var(--surface);color:var(--text);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.35);width:min(1320px,100%);height:min(900px,100%);display:flex;flex-direction:column;overflow:hidden;animation:pdfUp .22s cubic-bezier(.2,.8,.3,1)}
+@keyframes pdfUp{from{transform:translateY(14px) scale(.985);opacity:.6}to{transform:none;opacity:1}}
+.pdfhead{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.pdfhead b{font-size:17px}
+.pdfbody{flex:1;display:flex;min-height:0}
+.pdfopts{width:400px;flex:none;overflow:auto;padding:4px 16px 18px;border-right:1px solid var(--border)}
+.pdfopts section{padding:12px 0;border-bottom:1px solid var(--border)}
+.pdfopts section:last-child{border-bottom:0}
+.pdfopts h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);display:flex;align-items:center;gap:6px}
+.pdflbl{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);margin:6px 0;flex:1}
+.pdflbl input,.pdflbl select{font:inherit;font-size:14px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:7px 9px}
+.pdfrow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:6px}
+.pdfcur{max-width:140px}
+.pdflogo{display:flex;align-items:center;gap:12px;margin:8px 0}
+.pdflogo img{max-width:120px;max-height:60px;object-fit:contain;background:repeating-conic-gradient(#e6e6e6 0 25%,#fff 0 50%) 0 0/10px 10px;border-radius:8px;padding:4px;border:1px solid var(--border)}
+.pdfmatch{width:100%;margin:4px 0;justify-content:center}
+.pdftgrp{font-size:11px;color:var(--muted);margin:8px 0 4px;font-weight:600}
+.pdfthemes{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.pdftheme{border:2px solid transparent;background:none;padding:2px;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--text);transition:transform .12s,border-color .12s}
+.pdftheme:hover{transform:translateY(-2px)}
+.pdftheme.on{border-color:var(--accent)}
+.pdfthumb{width:100%;aspect-ratio:.77;border-radius:7px;position:relative;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,.18);display:block}
+.pdfthumb em{position:absolute;left:6px;top:4px;font-style:normal;font-weight:700;font-size:15px}
+.pdfthumb i{position:absolute;left:12%;right:12%;bottom:8%;height:44%;border-radius:4px;display:flex;flex-direction:column;gap:3px;padding:4px}
+.pdfthumb u{display:block;height:5px;border-radius:2px}
+.pdfthumb u:first-child{height:8px}
+.pdftname{font-size:10.5px;line-height:1.15;text-align:center}
+.pdfseg{display:flex;border:1px solid var(--border);border-radius:9px;overflow:hidden}
+.pdfseg button{flex:1;border:0;background:var(--surface-2);color:var(--text);padding:7px 4px;font:inherit;font-size:13px;cursor:pointer}
+.pdfseg button+button{border-left:1px solid var(--border)}
+.pdfseg button.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.pdfchks{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;margin-bottom:8px}
+.pdfchk{font-size:13px;display:flex;align-items:center;gap:6px;cursor:pointer}
+.pdfprev{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
+.pdfprevhead{display:flex;justify-content:space-between;padding:8px 16px;font-size:12px}
+.pdfpages{flex:1;overflow:auto;padding:6px 16px 24px;display:flex;flex-wrap:wrap;gap:16px;align-content:flex-start;justify-content:center}
+.pdfpagewrap{box-shadow:0 4px 18px rgba(0,0,0,.22);border-radius:2px;overflow:hidden;background:#fff;flex:none;animation:pdfIn .25s ease-out}
+.pdfmore{width:100%;text-align:center;font-size:13px;padding:10px}
+.pdfmsg{padding:0 16px;font-size:13px;min-height:0;transition:padding .15s}
+.pdfmsg:not(:empty){padding:10px 16px;border-top:1px solid var(--border)}
+.pdfmsg.good{color:var(--petg)} .pdfmsg.bad{color:var(--danger)}
+.pdfmsg .btn{margin-left:8px;padding:3px 10px}
+.pdfspin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pdfSpin .8s linear infinite;vertical-align:-2px}
+@keyframes pdfSpin{to{transform:rotate(360deg)}}
+.pdfhow{margin:6px 0;font-size:13px}.pdfhow summary{cursor:pointer;color:var(--accent);font-weight:600}.pdfhow ol{padding-left:18px;margin:6px 0}.pdfhow li{margin:4px 0}
+.pdftoggle{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:8px 0;cursor:pointer}
+.pdfgd{background:var(--surface-2);border-radius:10px;padding:10px;margin:6px 0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.pdflink{display:flex;gap:6px}.pdflink input{flex:1;min-width:0;font:inherit;font-size:12px;padding:5px 7px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text)}
+.pdferr{color:var(--danger)} .pdfwarn{color:var(--warn)} .gdwait{color:var(--accent)}
+.gdlogo{width:16px;height:14px;display:inline-block;background:conic-gradient(from 210deg,#0f9d58 0 120deg,#ffcd40 0 240deg,#4285f4 0);clip-path:polygon(50% 0,100% 85%,0 85%)}
+@media (max-width:900px){.pdfbody{flex-direction:column}.pdfopts{width:auto;border-right:0;max-height:50%}}
+@media (prefers-reduced-motion:reduce){.pdfwrap,.pdfpanel,.pdfpagewrap,.pdfspin{animation:none}}
 </style>
 </head>
 <body>
@@ -546,6 +602,7 @@ table.review .note{font-size:11.5px;color:var(--warn);margin-top:3px}
       <button class="btn" id="shotBtn" title="Drop, paste or pick a screenshot of an order, receipt or product page">📷 From screenshot</button>
       <button class="btn" id="amzBtn" title="Read your Amazon order history (you sign in to Amazon in the app's own window) and add the filament you bought">🛒 From Amazon</button>
       <button class="btn" id="cardsBtn" title="Write an NFC card (NTAG215) for each filament in stock, one after the other, each one checked by reading it back. Scanning a card opens its filament.">📶 Write NFC cards</button>
+      <button class="btn" id="pdfBtn" title="Export your filament library as a catalogue PDF: photos, colours and details in a theme you pick (or one made from your logo), and keep a copy in Google Drive">📄 Library PDF</button>
       <button class="btn" id="labelsBtn" title="Print spool labels: only the spools that don't have one yet, all of them, or the ones you pick">🏷 Print labels<span class="lbcount" id="labelsCount"></span></button>
       <button class="btn primary" id="addBtn">+ Add filament</button>
       <button class="btn icon" id="themeBtn" title="Theme: auto / light / dark">◐</button>
@@ -605,6 +662,7 @@ table.review .note{font-size:11.5px;color:var(--warn);margin-top:3px}
 <script src="tags.js"></script>
 <script src="labels.js"></script>
 <script src="cardbatch.js"></script>
+<script src="catalogpdf.js"></script>
 <script src="boot.js"></script>
 
 </body>

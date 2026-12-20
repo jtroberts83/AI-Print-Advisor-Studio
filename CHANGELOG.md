@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.84.0
+- **Export your filament library as a PDF catalog.** On the Filament screen, **📄 Library PDF** makes a catalog of your
+  filament, with a live preview as you set it up:
+  - A cover with a rainbow of all your colors and your totals (filaments, spools, kg, brands), a contents page with page
+    numbers, a section per type (or brand, or color family) in rack order with catalog numbers (PLA-001…), and a color
+    index with the page each color is on.
+  - Pick what each filament shows: product photo, color swatch, brand, product line, material, finish, quantity, filament
+    left, spool size, price, nozzle and bed temperature, drying, max speed, color code, notes.
+  - 3 layouts (Grid, Showcase, List), Letter or A4, and which filaments (in stock, also on order, or all).
+  - 10 themes: 5 professional (Studio, Midnight Executive, Nordic, Carbon, Editorial) and 5 fun (Neon Arcade, Candy Pop,
+    Retro Sunset, Comic Burst, Galaxy).
+  - Add your logo: it goes on the cover and every page, and **✨ Match the theme to my logo** has Claude design the
+    colors, fonts and style from it (without an Anthropic key, the colors are taken from the logo).
+- **Keep it in Google Drive, always current, same link.** Sign in with Google (your own Google Cloud client: the
+  window and the user guide walk you through it) and the app keeps the PDF in your Drive, updated 10 minutes after your
+  last filament change. It replaces the same file, so a share link keeps working; Drive keeps the old copies as
+  versions. The app can only see the files it makes itself (Google's drive.file access).
+
 ## 2.83.0
 - **Write NFC cards for all your filaments in one go.** On the Filament screen, **📶 Write NFC cards** writes one NFC card
   (NTAG215/216) for each filament in stock, not each spool. The filaments come up in rack order: by type (PLA, PETG,

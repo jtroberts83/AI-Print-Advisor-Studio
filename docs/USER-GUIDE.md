@@ -334,6 +334,28 @@ Each filament in the list has two check marks, one for **written** and one for *
 - Filaments missing a nozzle temperature or material type are skipped and listed, so you can fix them and open it again.
 - Scanning a card later, on the PC's reader or with your phone, opens its filament (its photo, settings and spools). The filament's window shows **📶 NFC card ✓**; click **×** there to unlink it.
 
+**Your filament library as a PDF catalog**
+
+Click **📄 Library PDF** on the Filament screen to make a catalog of your filament: a cover with a rainbow of all your colors and your totals, a contents page with page numbers, a section for each type (or brand, or color family) in rack order, and a color index at the back. A preview on the right updates as you change things.
+
+- **Show on each filament:** product photo, color swatch, brand, product line, catalog numbers (PLA-001…), material, finish, quantity in stock, filament left, spool size, price, nozzle and bed temperature, drying, max speed, color code and notes.
+- **Layout:** Grid (3 across), Showcase (2 across, big photo) or List (one row each, like a price list). Letter or A4.
+- **Which filaments:** in stock; in stock and on order; or every filament you've had.
+- **Themes:** 5 professional (Studio, Midnight Executive, Nordic, Carbon, Editorial) and 5 fun (Neon Arcade, Candy Pop, Retro Sunset, Comic Burst, Galaxy).
+- **Your logo:** add it and it goes on the cover and every page. **✨ Match the theme to my logo** has Claude design a theme from it: colors, fonts and style (a few cents, needs your Anthropic API key). Without a key, the app takes the colors from your logo.
+- **⬇ Export PDF** saves it where you choose.
+
+**Keep a copy in Google Drive (same link, always current).** The app can keep the PDF in your Google Drive and update it by itself 10 minutes after your last filament change (a big import counts as one change: every new change restarts the 10 minutes). It replaces the contents of the same Drive file, so a share link you sent keeps working and always shows your current library; Drive keeps the older copies as versions. The app can only see and change the files it makes, nothing else in your Drive.
+
+One-time setup (about 5 minutes; Google requires your own sign-in client for this):
+1. Open console.cloud.google.com, sign in, and create a project (any name).
+2. **APIs & Services → Library:** find **Google Drive API** and click **Enable**.
+3. **Google Auth Platform** (the OAuth consent screen): **Get started**, an app name and your email, **External**, finish. Then under **Audience** click **Publish app**. (Left in "Testing", Google ends the app's access every 7 days. It only asks for its own files, so Google doesn't need to review it.)
+4. **Clients → Create client:** type **Desktop app**. Paste the **Client ID** and **Client secret** into the Library PDF window (Google Drive copy) and click **Save**.
+5. Click **Sign in with Google**, allow it in your browser, then turn on **Update the Drive copy…** or click **⬆ Upload now**. Share the file from Drive (Share → Anyone with the link); the window shows its link with **Copy link** and **Open in Drive**.
+
+If you delete the file in Drive, the next update makes a new one with a new link (the window says so). **Sign out** removes the app's access; the PDF stays in your Drive.
+
 **Your filament on your phone**
 
 Open your filament library on your phone (iPhone or Android) while you're at home, in the phone's web browser:

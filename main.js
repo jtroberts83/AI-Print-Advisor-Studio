@@ -2033,6 +2033,84 @@ ipcMain.handle('filament-load', () => filamentLoad());
 ipcMain.handle('filament-save', (_e, data) => Fil.save(data));
 ipcMain.handle('filament-has-key', async () => !!(await getApiKey()));
 ipcMain.handle('filament-open-folder', async () => { await fs.mkdir(Fil.backupsDir, { recursive: true }); return shell.openPath(Fil.backupsDir); });
+
+// ---------- the filament library PDF (renderer/filament/catalogpdf.js) and its Google Drive copy (src/gdrive.js) ----------
+// The PDF is made from the library the Filament screen saves with every change (filament\library.json), in a hidden
+// window that loads renderer/filament/catalog.html: so the Drive copy can be updated when the screen isn't open.
+const CatalogPDF = require('./renderer/filament/catalogpdf.js');
+const { GDrive } = require('./src/gdrive');
+async function catalogRender(settingsIn) {
+  const settings = CatalogPDF.cleanSettings(settingsIn || Fil.pdfSettings() || {});
+  const lib = Fil.library();
+  if (!lib) throw new Error('Open the Filament screen once first, so the app has your library.');
+  const state = Fil.readJson('state.json', null) || {};
+  const photos = {}, swatches = {};
+  for (const it of lib.items) {
+    if (it.img === 'c') { const c = (state.custom || []).find(x => x.id === it.id); if (c && /^data:image\//.test(c.img || '')) photos[it.id] = c.img; }
+    if (/SWATCH/.test(it.sw || '')) { const sw = ((state.fil || {})[it.id] || {}).swatch; if (/^data:image\//.test(sw || '')) swatches[it.id] = sw; }
+  }
+  // product photos at print size (at most 420 px, JPEG): the full-size ones made a 300-filament PDF about 20 MB
+  const { nativeImage } = require('electron');
+  const small = new Map();
+  const shrink = (img) => {
+    try {
+      if (!img || img.isEmpty()) return null;
+      const { width, height } = img.getSize(), k = Math.min(1, 420 / Math.max(width, height));
+      return 'data:image/jpeg;base64,' + (k < 1 ? img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'best' }) : img).toJPEG(82).toString('base64');
+    } catch { return null; }
+  };
+  const items = lib.items.map((it) => {
+    if (it.img && it.img.startsWith('f:')) {
+      const name = path.basename(it.img.slice(2));
+      if (!small.has(name)) small.set(name, shrink(nativeImage.createFromPath(path.join(Fil.imagesDir, name))));
+      if (small.get(name)) { photos[it.id] = small.get(name); return { ...it, img: 'c' }; }
+    } else if (it.img === 'c' && photos[it.id]) photos[it.id] = shrink(nativeImage.createFromDataURL(photos[it.id])) || photos[it.id];
+    return it;
+  });
+  const w = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false } });
+  try {
+    await w.loadURL('app://bundle/renderer/filament/catalog.html');
+    const payload = { items, settings, photos, swatches, imagesBase: 'app://filament/images/', now: Date.now() };
+    const r = await w.webContents.executeJavaScript(`window.renderCatalog(${JSON.stringify(payload)})`, true);
+    const pdf = await w.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } });
+    return { pdf, name: `${settings.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Filament library'}.pdf`, pages: r.pages, count: r.count };
+  } finally { if (!w.isDestroyed()) w.destroy(); }
+}
+const Drive = new GDrive({ file: path.join(app.getPath('userData'), 'google-drive.json'), enc, dec, log: (...a) => logLine(...a),
+  openExternal: (url) => shell.openExternal(url), render: () => catalogRender() });
+Drive.onStatus((s) => toWindow('gdrive-status', s));
+ipcMain.handle('catalog-settings', async (_e, patch) => {
+  if (patch && typeof patch === 'object') {
+    const was = Fil.pdfSettings();
+    const next = CatalogPDF.cleanSettings({ ...(was || {}), ...patch });
+    await Fil.savePdfSettings(next);
+    if (JSON.stringify(was) !== JSON.stringify(next)) Drive.changed();   // a new look goes to Drive too, after the quiet time
+    return next;
+  }
+  return CatalogPDF.cleanSettings(Fil.pdfSettings() || {});
+});
+// Export: save the PDF where the person picks, then open it
+ipcMain.handle('catalog-export', async (e, { settings, library } = {}) => {
+  if (library) await Fil.saveLibrary(library);
+  const s = CatalogPDF.cleanSettings(settings || Fil.pdfSettings() || {});
+  await Fil.savePdfSettings(s);
+  const w = BrowserWindow.fromWebContents(e.sender);
+  const name = `${s.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Filament library'}.pdf`;
+  const target = process.env.AIPA_TEST_SAVE_DIR ? path.join(process.env.AIPA_TEST_SAVE_DIR, name)
+    : (await dialog.showSaveDialog(w, { title: 'Save your filament library as a PDF', defaultPath: path.join(app.getPath('documents'), name), filters: [{ name: 'PDF', extensions: ['pdf'] }] })).filePath;
+  if (!target) return null;
+  const r = await catalogRender(s);
+  await fs.writeFile(target, r.pdf);
+  return { file: target, pages: r.pages, count: r.count, kb: Math.round(r.pdf.length / 1024) };
+});
+ipcMain.handle('catalog-open', (_e, file) => (typeof file === 'string' && /\.pdf$/i.test(file) ? shell.openPath(file) : null));
+ipcMain.handle('gdrive-status', () => Drive.status());
+ipcMain.handle('gdrive-client', (_e, o) => { Drive.setClient(o || {}); return Drive.status(); });
+ipcMain.handle('gdrive-connect', () => Drive.connect());
+ipcMain.handle('gdrive-disconnect', async () => { await Drive.disconnect(); return Drive.status(); });
+ipcMain.handle('gdrive-auto', (_e, on) => { Drive.setAuto(on); return Drive.status(); });
+ipcMain.handle('gdrive-upload', async (_e, { library } = {}) => { if (library) await Fil.saveLibrary(library); return Drive.runNow('now'); });
+ipcMain.handle('gdrive-open', () => { const s = Drive.status(); if (s.link) shell.openExternal(s.link); return !!s.link; });
 // Claude for the Filament screen (reading screenshots, finding product pages). The screen builds the request;
 // the key is added here and never goes to the page.
 ipcMain.handle('filament-claude', (_e, body) => filamentClaude(body));
@@ -2521,7 +2599,7 @@ ipcMain.handle('ts-phone-link', (_e, purpose) => {
   return Phone.newSnapLink(purpose === 'cert' ? 'cert' : null);
 });
 // every change to the inventory (from the app or a phone) tells the other screens to refresh
-Fil.onChange = (rev) => { toWindow('filament-changed', { rev }); Phone.broadcast('changed', { rev }); };
+Fil.onChange = (rev) => { toWindow('filament-changed', { rev }); Phone.broadcast('changed', { rev }); Drive.changed(); };
 // a scan on the PC's reader also opens the spool on phones that have the page open (Settings)
 Nfc.on('tag', (t) => { if (phoneCfg.readerToPhones) Phone.broadcast('nfc-tag', t); });
 function phoneConfigFrom(cfg) {
@@ -4433,6 +4511,7 @@ else {
     timed('Amazon check', () => startAmazonWatch());   // the daily Amazon filament check (off until turned on in Settings)
     timed('phone access', () => applyPhoneConfig().catch(e => logLine('phone access:', e)));
     if (!DEMO) { timed('tray icon', () => ensureTray()); timed('Print Monitor', () => applyMonitorConfig().catch(e => logLine('print monitor:', e))); }
+    if (!DEMO) Drive.resume();   // a library change the Drive copy didn't get before the app closed
     timed('menu', () => buildMenu().catch(e => logLine('menu failed:', e)));
     timed('cleaning up after an update', () => cleanUpAfterUpdate());
     timed('update checks', () => scheduleUpdateChecks());

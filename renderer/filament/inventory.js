@@ -264,7 +264,7 @@ function migrateV1(v1) {
 function persist() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 300); }
 function flushSave() {
   clearTimeout(saveTimer); saveTimer = null;
-  return api.filamentSave({ state, stock: advisorStock(), rev }).then(r => {
+  return api.filamentSave({ state, stock: advisorStock(), library: catalogLibrary(), rev }).then(r => {
     if (r && r.rev) rev = r.rev;
     if (saveErr) { saveErr = false; toast('Saved'); }
   }, e => {
@@ -3330,6 +3330,298 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { if (cb && e.key === 'Escape') { e.stopPropagation(); closeCardBatch(); } }, true);
 if (PHONE) $('#cardsBtn')?.remove();
 else $('#cardsBtn')?.addEventListener('click', () => openCardBatch());
+
+// ======================================================================
+// 📄 Library PDF (2.84): the library as a printed catalog (catalogpdf.js), with a live preview, ten themes or one
+// made from the person's logo, and a copy in Google Drive the app keeps up to date (src/gdrive.js)
+// ======================================================================
+const CP = window.CatalogPDF;
+// every filament as the PDF shows it: saved with each change (filament\library.json), so the app can make the PDF
+// (and update the Drive copy) when this screen isn't open
+function catalogLibrary() {
+  const items = allFilaments().filter(f => f.spools.length || f.custom).map(f => {
+    const typ = TYPICAL[f.type] || {}, sp = f.spec || {}, fx = f.fx || {}, ps = priceStats(f);
+    const img = f.custom ? (/^data:image\//.test(f.img || '') ? 'c' : null) : (f.img ? 'f:' + decodeURIComponent(String(f.img).split('/').pop()) : null);
+    return { id: f.id, brand: f.brand, type: f.type, line: f.line, finish: f.finish, color: f.color, fams: f.fams, hex: f.hex,
+      sw: swatchStyle({ ...f, swatch: f.swatch ? 'SWATCH' : '' }), grams: +f.grams || 0, qty: f.qty, ordered: f.ordered, remG: Math.round(f.remG || 0),
+      price: ps.last ? ps.last.p : null, nozzle: fx.nozzle || sp.n || typ.nozzle || TAG_NOZZLE[f.type] || '', bed: fx.bed || sp.b || typ.bed || '',
+      dry: fx.dry || sp.d || typ.dry || '', speed: sp.spd || '', notes: String(fx.notes || f.note || '').slice(0, 160), img };
+  });
+  return { updated: nowISO(), items };
+}
+let pdf = null;   // the open Export window: { s (settings), drive (status), busy, msg, logoBusy, offs: [] }
+const pdfCtx = () => {
+  const photos = {}, swatches = {};
+  for (const c of state.custom) if (/^data:image\//.test(c.img || '')) photos[c.id] = c.img;
+  for (const [id, fx] of Object.entries(state.fil)) if (fx && /^data:image\//.test(fx.swatch || '')) swatches[id] = fx.swatch;
+  return { photos, swatches, imagesBase: BOOT.imagesBase || 'app://filament/images/' };
+};
+async function openLibraryPdf() {
+  if (PHONE || !api.catalogSettings) return;
+  let s = CP.defaults();
+  try { s = await api.catalogSettings(); } catch {}
+  let drive = null;
+  try { drive = await api.gdriveStatus(); } catch {}
+  pdf = { s, drive, busy: false, msg: '', logoBusy: false, offs: [], clientForm: !(drive && drive.clientId) };
+  if (api.onGdriveStatus) pdf.offs.push(api.onGdriveStatus(st => { if (!pdf) return; pdf.drive = st; pdfDrive(); }));
+  let box = $('#pdfWin');
+  if (!box) { box = document.createElement('div'); box.id = 'pdfWin'; box.className = 'pdfwrap'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="pdfpanel" data-no-gloss role="dialog" aria-label="Export library PDF">
+    <div class="pdfhead"><b>📄 Export library PDF</b><span class="muted" id="pdfCount"></span><span style="flex:1"></span>
+      <button class="btn primary" data-pdf-export>⬇ Export PDF</button><button class="btn" data-pdf-close aria-label="Close">✕</button></div>
+    <div class="pdfbody"><div class="pdfopts" id="pdfOpts"></div><div class="pdfprev"><div class="pdfprevhead"><span id="pdfPages"></span><span class="muted">Preview of the first pages</span></div><div class="pdfpages" id="pdfPrev"></div></div></div>
+    <div class="pdfmsg" id="pdfMsg"></div></div>`;
+  pdfOpts(); pdfPreview(); pdfDrive();
+  // keep the Drive countdown fresh
+  const tick = setInterval(() => { if (!pdf) return clearInterval(tick); if (pdf.drive && pdf.drive.dueAt) pdfDrive(); }, 30000);
+  pdf.offs.push(() => clearInterval(tick));
+}
+function closeLibraryPdf() {
+  if (!pdf) return;
+  if (pdfSaveTimer) { clearTimeout(pdfSaveTimer); pdfSaveTimer = null; api.catalogSettings(pdf.s).catch(() => {}); }   // the last change still gets saved
+  pdf.offs.forEach(f => { try { f(); } catch {} }); pdf = null; $('#pdfWin')?.remove(); }
+let pdfSaveTimer = null;
+function pdfChanged(redrawOpts = false) {
+  if (redrawOpts) pdfOpts();
+  clearTimeout(pdfSaveTimer);
+  pdfSaveTimer = setTimeout(() => { pdfSaveTimer = null; if (!pdf) return; pdfPreview(); api.catalogSettings(pdf.s).catch(() => {}); }, 180);
+}
+function themeTile(t, on) {
+  const n = CP.normalizeTheme(t), cv = n.cover.colors;
+  const bg = n.cover.style === 'gradient' ? `linear-gradient(160deg,${cv.join(',')})` : n.cover.style === 'split' ? `linear-gradient(180deg,${cv[0]} 0 62%,${cv[1] || cv[0]} 62%)` : n.cover.style === 'diagonal' ? `linear-gradient(135deg,${cv[0]} 0 58%,${cv[1] || cv[0]} 58%)` : n.cover.style === 'radial' ? `radial-gradient(circle at 30% 20%,${cv[0]},${cv[1] || cv[0]} 80%)` : cv[0];
+  return `<button type="button" class="pdftheme ${on ? 'on' : ''}" data-pdf-theme="${esc(t.id)}" title="${esc(t.blurb || '')}">
+    <span class="pdfthumb" style="background:${bg};color:${n.cover.ink};font-family:${CP.FONTS[n.headFont].replace(/"/g, "'")}"><i style="background:${n.paper}"><u style="background:${n.primary}"></u><u style="background:${n.accent}"></u><u style="background:${n.card};border:1px solid ${n.line}"></u></i><em>Aa</em></span>
+    <span class="pdftname">${esc(t.name)}</span></button>`;
+}
+function pdfOpts() {
+  const s = pdf.s, box = $('#pdfOpts'); if (!box) return;
+  const chk = (grp, [k, l]) => `<label class="pdfchk"><input type="checkbox" data-pdf-chk="${grp}.${k}" ${s[grp][k] ? 'checked' : ''}> ${esc(l)}</label>`;
+  const seg = (key, list) => `<div class="pdfseg">${list.map(([k, l, tip]) => `<button type="button" class="${s[key] === k ? 'on' : ''}" data-pdf-set="${key}" data-v="${k}" ${tip ? `title="${esc(tip)}"` : ''}>${esc(l)}</button>`).join('')}</div>`;
+  const sel = (key, list) => `<select data-pdf-sel="${key}">${list.map(([k, l]) => `<option value="${k}" ${s[key] === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const logoT = s.logoTheme ? { ...s.logoTheme, id: 'logo' } : null;
+  box.innerHTML = `
+    <section><h4>Cover</h4>
+      <label class="pdflbl">Title<input type="text" data-pdf-text="title" value="${esc(s.title)}" maxlength="80"></label>
+      <label class="pdflbl">Subtitle <span class="muted">(your shop or name)</span><input type="text" data-pdf-text="subtitle" value="${esc(s.subtitle)}" maxlength="120" placeholder="e.g. Maker Studio · Filament on hand"></label>
+      <div class="pdflogo">${s.logo ? `<img src="${esc(s.logo)}" alt="Your logo">` : '<span class="muted">No logo</span>'}
+        <div><button class="btn" data-pdf-logo>${s.logo ? 'Change logo…' : '🖼 Add your logo…'}</button>${s.logo ? ' <button class="btn" data-pdf-nologo>Remove</button>' : ''}</div></div>
+      ${s.logo ? `<button class="btn ${s.themeId === 'logo' ? '' : 'primary'} pdfmatch" data-pdf-match ${pdf.logoBusy ? 'disabled' : ''}>${pdf.logoBusy ? '<span class="pdfspin"></span> Designing a theme from your logo…' : hasKey ? '✨ Match the theme to my logo (AI)' : '🎨 Match the colors to my logo'}</button>
+        <div class="muted small">${hasKey ? 'Claude looks at your logo and designs the colors, fonts and style to match (a few cents).' : 'Picks the colors from your logo. Add an Anthropic API key in Settings and Claude designs the whole look (fonts and style too).'}</div>` : ''}
+    </section>
+    <section><h4>Theme</h4>
+      ${logoT ? `<div class="pdftgrp">From your logo</div><div class="pdfthemes">${themeTile(logoT, s.themeId === 'logo')}</div>${s.logoTheme.blurb ? `<div class="muted small">${esc(s.logoTheme.blurb)}</div>` : ''}` : ''}
+      <div class="pdftgrp">Professional</div><div class="pdfthemes">${CP.THEMES.filter(t => t.kind === 'pro').map(t => themeTile(t, s.themeId === t.id)).join('')}</div>
+      <div class="pdftgrp">Fun</div><div class="pdfthemes">${CP.THEMES.filter(t => t.kind === 'fun').map(t => themeTile(t, s.themeId === t.id)).join('')}</div>
+    </section>
+    <section><h4>Layout</h4>${seg('layout', CP.LAYOUTS)}
+      <div class="pdfrow"><label class="pdflbl">Paper ${sel('paper', [['letter', 'Letter (8.5 × 11 in)'], ['a4', 'A4']])}</label></div>
+      <div class="pdfrow"><label class="pdflbl">Filaments ${sel('include', CP.INCLUDE)}</label><label class="pdflbl">Sections by ${sel('groupBy', CP.GROUPS)}</label></div>
+    </section>
+    <section><h4>Show on each filament</h4>
+      <div class="pdfchks">${CP.LOOKS.map(x => chk('looks', x)).join('')}</div>
+      <div class="pdfchks">${CP.FIELDS.map(([k, l]) => chk('fields', [k, { type: 'Material (type)', qty: 'Quantity in stock', remaining: 'Filament left', weight: 'Spool size', nozzle: 'Nozzle temperature', bed: 'Bed temperature', dry: 'Drying', speed: 'Max speed', hex: 'Color code (hex)' }[k] || l])).join('')}</div>
+      ${s.fields.price ? `<label class="pdflbl pdfcur">Currency symbol<input type="text" data-pdf-text="currency" value="${esc(s.currency)}" maxlength="4"></label>` : ''}
+    </section>
+    <section><h4>Pages</h4><div class="pdfchks">${chk('pages', ['cover', 'Cover'])}${chk('pages', ['contents', 'Contents'])}${chk('pages', ['index', 'Color index'])}</div></section>
+    <section id="pdfDrive"></section>`;
+}
+function pdfPreview() {
+  if (!pdf) return;
+  const lib = catalogLibrary();
+  const r = CP.build(lib.items, pdf.s, { ...pdfCtx(), now: Date.now() });
+  const host = $('#pdfPrev'); if (!host) return;
+  $('#pdfCount').textContent = `${r.count} filament${r.count === 1 ? '' : 's'}`;
+  $('#pdfPages').textContent = `${r.pages} page${r.pages === 1 ? '' : 's'} · ${r.paper.w === 816 ? 'Letter' : 'A4'}`;
+  const scale = Math.min(0.5, (host.clientWidth - 30) / r.paper.w) || 0.45;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = r.html;   // a template: nothing loads until it's in the page, so only the shown pages fetch photos
+  const pages = [...tpl.content.querySelectorAll('.pg')];
+  const shown = pages.slice(0, 8);
+  host.innerHTML = '';
+  for (const pg of shown) {
+    const wrap = document.createElement('div');
+    wrap.className = 'pdfpagewrap'; wrap.style.width = `${r.paper.w * scale}px`; wrap.style.height = `${r.paper.h * scale}px`;
+    const root = wrap.attachShadow({ mode: 'open' });
+    root.innerHTML = `<style>${r.css}\n.cpdf{transform:scale(${scale});transform-origin:0 0;width:${r.paper.w}px}</style><div class="cpdf"></div>`;
+    root.querySelector('.cpdf').appendChild(pg);
+    host.appendChild(wrap);
+  }
+  if (pages.length > shown.length) { const m = document.createElement('div'); m.className = 'pdfmore muted'; m.textContent = `…and ${pages.length - shown.length} more page${pages.length - shown.length === 1 ? '' : 's'} in the PDF`; host.appendChild(m); }
+}
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+function pdfDrive() {
+  const box = $('#pdfDrive'); if (!box || !pdf) return;
+  const d = pdf.drive;
+  if (!d) { box.innerHTML = ''; return; }
+  const head = `<h4><span class="gdlogo" aria-hidden="true"></span> Google Drive copy</h4>`;
+  if (pdf.clientForm || !d.clientId) {
+    box.innerHTML = `${head}<p class="small">Keep this PDF in your Google Drive, updated by itself ${d.quietMin} minutes after your last filament change. Its share link stays the same, so anyone you share it with always sees your current library.</p>
+      <details class="pdfhow"><summary>One-time setup (about 5 minutes)</summary><ol class="small">
+        <li>Open <b>console.cloud.google.com</b>, sign in, and create a project (any name, e.g. “Filament PDF”).</li>
+        <li><b>APIs &amp; Services → Library</b>: find <b>Google Drive API</b> and click <b>Enable</b>.</li>
+        <li><b>Google Auth Platform</b> (OAuth consent screen): click <b>Get started</b>, give an app name and your email, choose <b>External</b>, finish. Then under <b>Audience</b> click <b>Publish app</b> (so access doesn’t expire after 7 days; the app only asks for its own files, so Google doesn’t need to review it).</li>
+        <li><b>Clients → Create client</b>: type <b>Desktop app</b>, any name. Copy the <b>Client ID</b> and <b>Client secret</b> into the boxes below.</li></ol></details>
+      <label class="pdflbl">Client ID<input type="text" id="gdId" value="${esc(d.clientId)}" placeholder="…apps.googleusercontent.com" spellcheck="false" autocomplete="off"></label>
+      <label class="pdflbl">Client secret<input type="password" id="gdSecret" placeholder="${d.hasSecret ? '(saved: paste to change)' : 'GOCSPX-…'}" spellcheck="false" autocomplete="off"></label>
+      <div class="pdfrow"><button class="btn primary" data-gd-client>Save</button>${d.clientId ? '<button class="btn" data-gd-cancelclient>Cancel</button>' : ''}</div>`;
+    return;
+  }
+  if (!d.connected) {
+    box.innerHTML = `${head}<p class="small">Sign in with Google to let the app keep this PDF in your Drive. It can only see and change files it makes itself, nothing else in your Drive.</p>
+      <div class="pdfrow"><button class="btn primary" data-gd-connect ${d.busy || pdf.connecting ? 'disabled' : ''}>${pdf.connecting ? '<span class="pdfspin"></span> Waiting for Google in your browser…' : 'Sign in with Google'}</button><button class="btn" data-gd-editclient>Change client</button></div>
+      ${d.lastError ? `<div class="pdferr small">${esc(d.lastError)}</div>` : ''}`;
+    return;
+  }
+  const due = d.dueAt ? Math.max(0, Math.ceil((d.dueAt - Date.now()) / 60000)) : 0;
+  box.innerHTML = `${head}<div class="small">Signed in${d.name || d.email ? ` as <b>${esc(d.name || d.email)}</b>` : ''}.</div>
+    <label class="pdftoggle"><input type="checkbox" data-gd-auto ${d.auto ? 'checked' : ''}> Update the Drive copy ${d.quietMin} minutes after my last library change</label>
+    <div class="pdfgd">
+      ${d.fileId ? `<div><b>${esc(d.fileName || 'Filament library.pdf')}</b> <span class="muted small">${d.lastUpload ? `updated ${esc(ago(d.lastUpload))}` : ''}</span></div>
+        <div class="pdflink"><input type="text" readonly value="${esc(d.link)}" id="gdLink"><button class="btn" data-gd-copy>Copy link</button><button class="btn" data-gd-open>Open in Drive</button></div>
+        <div class="muted small">Share it from Drive (Share → anyone with the link). Every update keeps this link.</div>`
+      : `<div class="muted small">Not in your Drive yet: click Upload now to put it there.</div>`}
+      ${d.busy ? '<div class="small"><span class="pdfspin"></span> Making the PDF and uploading…</div>' : due && d.auto ? `<div class="small gdwait">⏱ Your library changed: the Drive copy updates in about ${due} min (each new change restarts the wait).</div>` : ''}
+      ${d.linkChanged ? '<div class="pdfwarn small">The old Drive file was deleted, so this is a new file with a new link. Share the new one.</div>' : ''}
+      ${d.lastError ? `<div class="pdferr small">Last try: ${esc(d.lastError)}</div>` : ''}
+    </div>
+    <div class="pdfrow"><button class="btn primary" data-gd-upload ${d.busy ? 'disabled' : ''}>⬆ Upload now</button><button class="btn" data-gd-disconnect>Sign out</button></div>`;
+}
+function pdfMsg(text, kind = '') { const m = $('#pdfMsg'); if (m) { m.className = 'pdfmsg ' + kind; m.innerHTML = text; } }
+// a logo, at most 640 px, as a PNG (keeps transparency)
+function logoImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 640 / Math.max(im.naturalWidth || 640, im.naturalHeight || 640));
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round((im.naturalWidth || 640) * k)); c.height = Math.max(1, Math.round((im.naturalHeight || 640) * k));
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/png'));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('That picture couldn’t be opened.')); };
+    im.src = url;
+  });
+}
+// the logo's main colors, most used first (no AI): opaque, not near-white
+function logoPalette(dataUrl) {
+  return new Promise((res) => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = 96; c.height = Math.max(1, Math.round(96 * im.naturalHeight / im.naturalWidth));
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+      const px = g.getImageData(0, 0, c.width, c.height).data, count = new Map();
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] < 200) continue;
+        const [r, gg, b] = [px[i], px[i + 1], px[i + 2]];
+        if (r > 235 && gg > 235 && b > 235) continue;
+        const k = ((r >> 4) << 8) | ((gg >> 4) << 4) | (b >> 4);
+        count.set(k, (count.get(k) || 0) + 1);
+      }
+      res([...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k]) => '#' + [k >> 8, (k >> 4) & 15, k & 15].map(v => (v * 17).toString(16).padStart(2, '0')).join('')));
+    };
+    im.onerror = () => res([]);
+    im.src = dataUrl;
+  });
+}
+async function pdfMatchLogo() {
+  if (!pdf || !pdf.s.logo || pdf.logoBusy) return;
+  pdf.logoBusy = true; pdfOpts(); pdfDrive();
+  try {
+    await refreshKey();
+    if (hasKey) {
+      const resp = await callClaude({ model: CLAUDE_MODEL, max_tokens: 4000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: CP.LOGO_SCHEMA } }, system: CP.LOGO_SYSTEM,
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: pdf.s.logo.split(',')[1] } },
+          { type: 'text', text: `Design the catalog theme from this logo.${pdf.s.title ? ` The catalog is called “${pdf.s.title}”` : ''}${pdf.s.subtitle ? `, for ${pdf.s.subtitle}` : ''}.` }] }] });
+      if (resp.stop_reason === 'refusal') throw new Error('Claude declined to design from this picture.');
+      let out; try { out = JSON.parse(resp.content.filter(b => b.type === 'text').map(b => b.text).join('')); } catch { throw new Error('Claude’s answer couldn’t be read. Try again.'); }
+      const u = resp.usage || {};
+      const cost = ((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0)) * CLAUDE_PRICE.in / 1e6 + (u.output_tokens || 0) * CLAUDE_PRICE.out / 1e6;
+      pdf.s.logoTheme = CP.logoTheme(out);
+      pdfMsg(`✨ Made the “${esc(pdf.s.logoTheme.name)}” theme from your logo${cost ? ` (about $${cost.toFixed(2)})` : ''}.`, 'good');
+    } else {
+      pdf.s.logoTheme = CP.paletteTheme(await logoPalette(pdf.s.logo));
+      pdfMsg('🎨 Made a theme from your logo’s colors.', 'good');
+    }
+    pdf.s.themeId = 'logo';
+  } catch (e) { pdfMsg(esc(e.message || String(e)), 'bad'); }
+  finally { if (pdf) { pdf.logoBusy = false; pdfChanged(true); pdfDrive(); } }
+}
+async function pdfExport() {
+  if (!pdf || pdf.busy) return;
+  pdf.busy = true; pdfMsg('<span class="pdfspin"></span> Making your PDF…');
+  try {
+    const r = await api.catalogExport({ settings: pdf.s, library: catalogLibrary() });
+    if (!r) { pdfMsg(''); return; }
+    pdfMsg(`✅ Saved <b>${esc(r.file.split(/[\\/]/).pop())}</b>: ${r.pages} pages, ${r.count} filaments (${r.kb >= 1024 ? (r.kb / 1024).toFixed(1) + ' MB' : r.kb + ' KB'}). <button class="btn" data-pdf-openfile="${esc(r.file)}">Open it</button>`, 'good');
+  } catch (e) { pdfMsg('Couldn’t make the PDF: ' + esc(ipcMessage(e)), 'bad'); }
+  finally { if (pdf) pdf.busy = false; }
+}
+document.addEventListener('input', e => {
+  if (!pdf) return;
+  const t = e.target;
+  if (t.dataset.pdfText) { pdf.s[t.dataset.pdfText] = t.value; pdfChanged(); }
+});
+document.addEventListener('change', async e => {
+  if (!pdf) return;
+  const t = e.target;
+  if (t.dataset.pdfChk) { const [g, k] = t.dataset.pdfChk.split('.'); pdf.s[g][k] = t.checked; pdfChanged(k === 'price'); }
+  else if (t.dataset.pdfSel) { pdf.s[t.dataset.pdfSel] = t.value; pdfChanged(); }
+  else if (t.matches('[data-gd-auto]')) { try { pdf.drive = await api.gdriveAuto(t.checked); if (t.checked) { await api.catalogSettings(pdf.s); } pdfDrive(); } catch (err) { pdfMsg(esc(ipcMessage(err)), 'bad'); } }
+});
+document.addEventListener('click', async e => {
+  if (!pdf) return;
+  const t = e.target;
+  if (t.closest('[data-pdf-close]') || t.classList.contains('pdfwrap')) return closeLibraryPdf();
+  if (t.closest('[data-pdf-export]')) return pdfExport();
+  const th = t.closest('[data-pdf-theme]'); if (th) { pdf.s.themeId = th.dataset.pdfTheme; return pdfChanged(true); }
+  const sg = t.closest('[data-pdf-set]'); if (sg) { pdf.s[sg.dataset.pdfSet] = sg.dataset.v; return pdfChanged(true); }
+  if (t.closest('[data-pdf-logo]')) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0]; if (!f || !pdf) return;
+      try { pdf.s.logo = await logoImage(f); pdf.s.logoTheme = null; if (pdf.s.themeId === 'logo') pdf.s.themeId = 'studio'; pdfChanged(true); pdfDrive(); pdfMsg(hasKey ? 'Logo added. Click “Match the theme to my logo” to have Claude design a theme from it.' : 'Logo added.'); }
+      catch (err) { pdfMsg(esc(err.message), 'bad'); }
+    };
+    return inp.click();
+  }
+  if (t.closest('[data-pdf-nologo]')) { pdf.s.logo = null; pdf.s.logoTheme = null; if (pdf.s.themeId === 'logo') pdf.s.themeId = 'studio'; pdfChanged(true); return pdfDrive(); }
+  if (t.closest('[data-pdf-match]')) return pdfMatchLogo();
+  const of = t.closest('[data-pdf-openfile]'); if (of) return api.catalogOpen(of.dataset.pdfOpenfile);
+  // Google Drive
+  if (t.closest('[data-gd-editclient]')) { pdf.clientForm = true; return pdfDrive(); }
+  if (t.closest('[data-gd-cancelclient]')) { pdf.clientForm = false; return pdfDrive(); }
+  try {
+    if (t.closest('[data-gd-client]')) {
+      const id = $('#gdId').value.trim(), secret = $('#gdSecret').value.trim();
+      if (!secret && pdf.drive.hasSecret && id === pdf.drive.clientId) { pdf.clientForm = false; return pdfDrive(); }
+      pdf.drive = await api.gdriveClient({ clientId: id, clientSecret: secret }); pdf.clientForm = false; pdfDrive();
+      return pdfMsg('Saved. Now click “Sign in with Google”.');
+    }
+    if (t.closest('[data-gd-connect]')) {
+      pdf.connecting = true; pdfDrive(); pdfMsg('Google’s sign-in page opened in your browser. Finish there, then come back.');
+      try { pdf.drive = await api.gdriveConnect(); pdfMsg('✅ Connected to Google Drive. Turn on automatic updates, or click Upload now.', 'good'); }
+      finally { if (pdf) { pdf.connecting = false; pdfDrive(); } }
+      return;
+    }
+    if (t.closest('[data-gd-upload]')) {
+      await api.catalogSettings(pdf.s);
+      pdfMsg('<span class="pdfspin"></span> Making the PDF and uploading it to Google Drive…');
+      pdf.drive = await api.gdriveUpload({ library: catalogLibrary() }); pdfDrive();
+      return pdfMsg(`✅ Your Drive copy is up to date.`, 'good');
+    }
+    if (t.closest('[data-gd-copy]')) { const l = $('#gdLink'); l.select(); await navigator.clipboard.writeText(l.value).catch(() => document.execCommand('copy')); return pdfMsg('Link copied.'); }
+    if (t.closest('[data-gd-open]')) return api.gdriveOpen();
+    if (t.closest('[data-gd-disconnect]')) {
+      if (!t.closest('[data-gd-disconnect]').dataset.armed) { t.closest('[data-gd-disconnect]').dataset.armed = 1; t.closest('[data-gd-disconnect]').textContent = 'Click again to sign out'; return; }
+      pdf.drive = await api.gdriveDisconnect(); pdfDrive(); return pdfMsg('Signed out of Google Drive. The PDF already in your Drive stays there.');
+    }
+  } catch (err) { pdfMsg(esc(ipcMessage(err)), 'bad'); }
+});
+window.addEventListener('resize', () => { if (pdf) { clearTimeout(pdfSaveTimer); pdfSaveTimer = setTimeout(pdfPreview, 200); } });
+document.addEventListener('keydown', e => { if (pdf && e.key === 'Escape') { e.stopPropagation(); closeLibraryPdf(); } }, true);
+if (PHONE || !api.catalogSettings) $('#pdfBtn')?.remove();
+else $('#pdfBtn')?.addEventListener('click', () => openLibraryPdf());
 
 render();
 startTagScanning();
