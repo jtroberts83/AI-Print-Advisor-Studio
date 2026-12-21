@@ -375,6 +375,7 @@
 .cpdf .mosaic { display:flex; flex-wrap:wrap; gap:5px; margin:26px 0 22px; max-height:300px; overflow:hidden; position:relative; z-index:1; }
 .cpdf a { color:inherit; text-decoration:none; }
 .cpdf .mosaic a { display:block; line-height:0; }
+.cpdf .cover .hint { font-size:11.5px; letter-spacing:.06em; opacity:.8; margin:-12px 0 0; position:relative; z-index:1; }
 .cpdf .mosaic i { display:block; width:30px; height:30px; border-radius:50%; box-shadow:0 2px 5px rgba(0,0,0,.25), inset 0 0 0 1.5px ${alpha('#ffffff', 0.55)}; }
 /* contents */
 .cpdf .toc h2, .cpdf .ix h2 { font-family:${FONTS[t.headFont]}; font-size:40px; margin:6px 0 18px; color:var(--heading); text-transform:${t.headCase}; }
@@ -385,6 +386,7 @@
 .cpdf .toc .row .strip { display:flex; gap:2px; margin-top:4px; flex-wrap:wrap; max-height:12px; overflow:hidden; }
 .cpdf .toc .row .strip i { width:12px; height:12px; border-radius:3px; }
 .cpdf .toc .row .pg2 { margin-left:auto; font:700 22px ${FONTS[t.headFont]}; color:var(--accent); }
+.cpdf .ix h2 small { font-family:${FONTS[t.bodyFont]}; font-size:12px; font-weight:400; letter-spacing:0; text-transform:none; color:var(--muted); margin-left:10px; }
 .cpdf .toc .note { margin-top:16px; font-size:11px; color:var(--muted); }
 /* color index */
 .cpdf .ix .cells { display:grid; grid-template-columns:repeat(5, 1fr); gap:6px 12px; }
@@ -464,7 +466,7 @@
         const logoPad = s.logo && t.cover.style !== 'solid' ? ' pad' : '';
         return `<section class="pg cover"><div class="in">${s.logo ? `<img class="logo${logoPad}" src="${esc(s.logo)}" alt="">` : ''}
           <h1>${esc(s.title)}</h1>${s.subtitle ? `<div class="st">${esc(s.subtitle)}</div>` : ''}<div class="dt">Updated ${esc(c.dateText)}</div>
-          ${all.length ? `<div class="mosaic">${mosaic}</div>` : ''}
+          ${all.length ? `<div class="mosaic">${mosaic}</div><div class="hint">👆 Click a color to jump to it</div>` : ''}
           <div class="kp"><div><b>${P.count}</b><span>Filaments</span></div><div><b>${P.spools}</b><span>Spools on hand</span></div><div><b>${P.grams >= 1000 ? (P.grams / 1000).toFixed(1) : Math.round(P.grams)}</b><span>${P.grams >= 1000 ? 'kg of filament' : 'g of filament'}</span></div><div><b>${P.brands}</b><span>Brands</span></div></div>
         </div></section>`;
       }
@@ -474,11 +476,11 @@
           return `<a class="row" href="#g${k}"><span class="k">${esc(String(e.name).slice(0, 4))}</span><div><div class="nmx">${esc(e.name)}</div><div class="cnt">${e.count} filament${e.count === 1 ? '' : 's'}</div><div class="strip">${grp.items.slice(0, 40).map(it => `<i style="${dotCss(it, c)}"></i>`).join('')}</div></div><span class="pg2">${e.page}</span></a>`;
         }).join('');
         return `<section class="pg toc"><div class="in">${header(s, c, 'Contents')}<div class="body"><h2>Contents</h2>${rows || '<p>No filament to show.</p>'}
-          ${s.pages.index && all.length ? `<div class="note">Every color, with its page, is in the color index at the back.</div>` : ''}</div>${footer(s, c, n, total)}</div></section>`;
+          ${rows ? `<div class="note">Click a section to jump to it.${s.pages.index && all.length ? ' Every color, with its page, is in the color index at the back; click a color there to go to it.' : ''}</div>` : ''}</div>${footer(s, c, n, total)}</div></section>`;
       }
       if (p.kind === 'index') {
         const cells = p.items.map(it => `<a class="cell" href="#${fid(it)}"><i style="${dotCss(it, c)}"></i><div><b>${esc(it.color || it.line)}</b><span>${esc([it.brand, it.type].filter(Boolean).join(' '))}</span><span>${s.looks.catno ? `${esc(it.no)} · ` : ''}p. ${it.page}</span></div></a>`).join('');
-        return `<section class="pg ix"><div class="in">${header(s, c, 'Color index')}<div class="body">${p.first ? '<h2>Color index</h2>' : ''}<div class="cells">${cells}</div></div>${footer(s, c, n, total)}</div></section>`;
+        return `<section class="pg ix"><div class="in">${header(s, c, 'Color index')}<div class="body">${p.first ? '<h2>Color index <small>Click a color to jump to its page</small></h2>' : ''}<div class="cells">${cells}</div></div>${footer(s, c, n, total)}</div></section>`;
       }
       const grp = P.groups[p.group];
       const band = p.first ? `<div class="band"><h2>${esc(grp.name)}</h2><div class="c">${grp.items.length} filament${grp.items.length === 1 ? '' : 's'} · ${grp.items.reduce((a, it) => a + (it.qty || 0), 0)} spools on hand</div><div class="strip">${grp.items.slice(0, 30).map(it => `<i style="${dotCss(it, c)}"></i>`).join('')}</div></div>` : '';

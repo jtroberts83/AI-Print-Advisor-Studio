@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.85.1
+- **Library PDF:** the PDF now says its colors are clickable: “Click a color to jump to it” under the cover dots, a
+  note on the contents page, and a hint beside the Color index heading.
+
 ## 2.85.0
 - **Library PDF: click a color to jump to it.** In the PDF, each color dot on the cover links to that filament’s card;
   the color index entries and the contents rows link too (to the filament and to the section). Hover a cover dot to see
