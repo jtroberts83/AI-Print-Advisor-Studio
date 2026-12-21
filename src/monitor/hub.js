@@ -124,7 +124,9 @@ class MonitorHub extends EventEmitter {
         const what = parts[2];
         if (m === 'GET' && what === 'frame') {
           const after = Number(u.searchParams.get('after')) || 0;
-          const f = await w.camera.waitFrame(after, 8000);
+          const camera = u.searchParams.get('cam') === '2' ? w.camera2 : w.camera;
+          if (!camera) return text('This printer has no second camera.', 404);
+          const f = await camera.waitFrame(after, 8000);
           if (!f.data) return new Response(null, { status: 204, headers: { 'x-frame-id': String(f.id), 'cache-control': 'no-store' } });
           return new Response(f.data, { headers: { 'content-type': 'image/jpeg', 'x-frame-id': String(f.id), 'cache-control': 'no-store' } });
         }

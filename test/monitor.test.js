@@ -188,3 +188,44 @@ test('printer addresses: port 80 first, then Moonraker’s own port', () => {
   assert.deepStrictEqual(baseUrls('http://10.0.0.5:7125/'), ['http://10.0.0.5:7125']);
   assert.match(compare(3.4), /basketball hoop/);
 });
+
+test('second camera: found in Moonraker’s webcam list (not the main one), shown as camera2, frames at ?cam=2', async () => {
+  const { secondCamera } = require('../src/monitor/watch');
+  const U1 = [
+    { name: 'case', enabled: true, service: 'webrtc-camerastreamer', stream_url: '/webcam/webrtc', snapshot_url: '/webcam/snapshot.jpg' },
+    { name: 'usb', enabled: true, service: 'webrtc-camerastreamer', stream_url: '/webcam2/webrtc', snapshot_url: '/webcam2/snapshot.jpg' }];
+  const base = 'http://printer.test';
+  assert.deepStrictEqual(secondCamera(U1, { mode: 'u1', port80Base: base }), { name: 'USB camera', url: 'http://printer.test/webcam2/snapshot.jpg' });
+  assert.deepStrictEqual(secondCamera([...U1].reverse(), { mode: 'u1', port80Base: base }).url, 'http://printer.test/webcam2/snapshot.jpg');
+  assert.strictEqual(secondCamera([U1[0]], { mode: 'u1', port80Base: base }), null, 'one camera: nothing to rotate');
+  assert.strictEqual(secondCamera([U1[0], { ...U1[1], enabled: false }], { mode: 'u1', port80Base: base }), null, 'a turned-off camera is skipped');
+  // a snapshot main camera: the other one is the second, whichever order
+  const kl = [{ name: 'top', snapshot_url: 'http://cam.test/a.jpg' }, { name: 'Nozzle cam', snapshot_url: '/webcam/?action=snapshot' }];
+  assert.deepStrictEqual(secondCamera(kl, { mode: 'snapshot', url: 'http://printer.test/webcam/?action=snapshot', port80Base: base }), { name: 'top', url: 'http://cam.test/a.jpg' });
+
+  // the watch finds it on connect and the hub serves its frames
+  class Conn2 extends FakeConn { async call(m, p) { if (m === 'server.webcams.list') return { webcams: U1 }; return super.call(m, p); } }
+  const made = [];
+  class Cam2 extends FakeCam { constructor(c) { super(); this.cfg = c; } async waitFrame() { return { id: 5, data: Buffer.from([0xff, 0xd8, 1, 0xff, 0xd9]) }; } }
+  const dir = tmp(), conn = new Conn2();
+  const w = new PrinterWatch({ printer: { id: 'p1', name: 'U1 #1', url: 'printer.test', camera: { mode: 'u1' } }, dataDir: dir,
+    settings: () => ({ safe_bed_c: 40 }), notify: async () => {}, previews: null,
+    connectionFactory: () => conn, cameraFactory: (p) => { const c = new Cam2(p.camera ? { ...p.camera } : {}); made.push(c); return c; } });
+  conn.emit('update', new Set(['_connection']));
+  await tick();
+  assert.ok(w.camera2, 'second camera made');
+  assert.strictEqual(w.camera2.cfg.url, 'http://printer.test/webcam2/snapshot.jpg');
+  assert.strictEqual(w.snapshot().camera2.name, 'USB camera');
+  conn.emit('update', new Set(['_connection']));
+  await tick();
+  assert.strictEqual(made.length, 2, 'a reconnect keeps the same second camera');
+  const hub = new MonitorHub({ dataDir: dir, getPrinters: async () => [], getSettings: () => ({}), notifier: { onItem() {}, history: [] }, watchFactory: () => w });
+  hub.watches.set('p1', w);
+  const r = await hub.handle(new Request('http://x/api/monitor/p/p1/frame?after=0&cam=2'));
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers.get('x-frame-id'), '5');
+  w.setCamera2(null);
+  assert.strictEqual((await hub.handle(new Request('http://x/api/monitor/p/p1/frame?cam=2'))).status, 404);
+  assert.strictEqual(w.snapshot().camera2, null);
+  hub.previews.stop(); hub.health.flush();
+});

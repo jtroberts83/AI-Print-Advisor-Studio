@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.86.0
+- **Print Monitor: the printer's USB camera.** The monitor finds a second camera on each printer (from Moonraker's webcam
+  list; on the U1 that's a USB camera plugged into the printer).
+  - Click the video to switch to the USB camera; click again to go back to the main camera. The badge says which one is
+    showing.
+  - **Rotate between cameras**: a checkbox under the video (and above the printers on All printers), with how many
+    seconds each camera stays up (10–300 s, shown when ticked). It keeps switching until you untick it; remembered on
+    this PC.
+  - The USB camera is only read while it's on screen; the final 99 % photo still comes from the main camera.
+
 ## 2.85.1
 - **Library PDF:** the PDF now says its colors are clickable: “Click a color to jump to it” under the cover dots, a
   note on the contents page, and a hint beside the Color index heading.
