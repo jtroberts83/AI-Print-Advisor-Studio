@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.86.1
+- **Print Monitor cameras:** a video you switched to the USB camera stayed there only until the monitor's 30-second
+  refresh, which rebuilt the page and went back to the main camera. The refresh now updates the page in place, and each
+  printer keeps the camera you picked (also when you move between All printers and its own page) until you click again.
+- **All printers:** the rotation setting is now a clearly labeled **Cameras** bar above the printers.
+
 ## 2.86.0
 - **Print Monitor: the printer's USB camera.** The monitor finds a second camera on each printer (from Moonraker's webcam
   list; on the U1 that's a USB camera plugged into the printer).

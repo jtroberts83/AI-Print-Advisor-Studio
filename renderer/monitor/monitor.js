@@ -132,7 +132,7 @@
     const parts = (location.hash || '#/').slice(1).split('/').filter(Boolean);
     const key = parts.join('/');
     if (!force && key === currentKey) return;
-    if (force && key === currentKey && current && current.keep) { if (current.update) current.update(); return; }
+    if (force && key === currentKey && current && (typeof current.keep === 'function' ? current.keep() : current.keep)) { if (current.update) current.update(); return; }
     if (current && current.unmount) current.unmount();
     currentKey = key;
     const el = $('#app');
@@ -161,11 +161,11 @@
   const ROT_KEY = 'aipa.monitor.camRotate';
   const clampSecs = (v) => Math.min(300, Math.max(10, Math.round(Number(v) || 30)));
   const camRot = () => { const r = LS.get(ROT_KEY, {}) || {}; return { on: !!r.on, secs: clampSecs(r.secs) }; };
-  function camRotHTML() {
+  function camRotHTML(bar = false) {
     const r = camRot();
-    return `<div class="camrot" hidden><label class="check small"><input type="checkbox" data-camrot ${r.on ? 'checked' : ''}> Rotate between cameras</label>
+    return `<div class="camrot${bar ? ' card bar' : ''}" hidden>${bar ? `<span class="camrot-t">${icon('camera', 18)} Cameras</span>` : ''}<label class="check small"><input type="checkbox" data-camrot ${r.on ? 'checked' : ''}> Rotate between cameras</label>
       <label class="small camrot-secs" ${r.on ? '' : 'hidden'}>every <input type="number" min="10" max="300" step="1" value="${r.secs}" data-camrot-secs> seconds per camera</label>
-      <span class="small muted">Click the video to switch cameras.</span></div>`;
+      <span class="small muted">${bar ? 'Applies to every printer with a second camera. Click a video to switch it by hand.' : 'Click the video to switch cameras.'}</span></div>`;
   }
   function bindCamRot(el) {
     const box = el.querySelector('.camrot'), cb = box.querySelector('[data-camrot]'), secs = box.querySelector('[data-camrot-secs]');
@@ -180,11 +180,12 @@
   // Live camera: frames are fetched one after another (each request waits for the next new frame), decoded
   // off-screen and drawn over the previous one, so the picture never blanks. A printer with a second camera
   // switches between them on a click, and every N seconds while rotation is on.
+  const camChoice = new Map();   // printer id -> 1 (main) or 2: kept while the window is open, whatever page shows it
   function mountCamera(box, pid) {
     box.innerHTML = `<canvas role="img" aria-label="Live camera" hidden></canvas><div class="cam-msg" hidden></div><div class="cam-badge" hidden></div>`;
     const canvas = box.querySelector('canvas'), msg = box.querySelector('.cam-msg'), badge = box.querySelector('.cam-badge');
     const ctx = canvas.getContext('2d');
-    let alive = true, after = 0, ctrl = null, src = 1, shownAt = Date.now(), two = false, lastP = null;
+    let alive = true, after = 0, ctrl = null, src = camChoice.get(pid) || 1, shownAt = Date.now(), two = false, lastP = null;
     const pull = async () => {
       while (alive) {
         if (document.hidden) { await new Promise(r => setTimeout(r, 1000)); continue; }
@@ -208,7 +209,7 @@
     pull();
     function show(n) {
       if (n === src) return;
-      src = n; after = 0; shownAt = Date.now();
+      src = n; after = 0; shownAt = Date.now(); camChoice.set(pid, n);
       if (ctrl) ctrl.abort();
       if (lastP) self.update(lastP);
     }
@@ -454,6 +455,7 @@
         setHTML(k('tools'), toolsHTML(p));
         setHTML(k('stats'), statsHTML(p));
       },
+      keep: () => !!store.printers[pid],   // the 30 s refresh updates the page instead of rebuilding it
       unmount() { cam.unmount(); rot.unmount(); document.title = 'Print Monitor'; },
     };
     return view;
@@ -473,7 +475,7 @@
     </div>`;
   }
   function overviewView(el) {
-    el.innerHTML = `<div data-life></div>${camRotHTML()}<div class="ov">${store.order.map((id) => `<section class="card ovc" data-p="${esc(id)}">
+    el.innerHTML = `<div data-life></div>${camRotHTML(true)}<div class="ov">${store.order.map((id) => `<section class="card ovc" data-p="${esc(id)}">
         <a class="hdr" href="#/p/${esc(id)}" style="color:inherit;text-decoration:none"><span class="nm grow ellipsis" data-k="name"></span><span class="pill" data-k="pill"></span></a>
         <div class="camera" data-cam></div>
         <div data-k="progress"></div>
@@ -507,6 +509,7 @@
           void t;
         }
       },
+      keep: () => store.order.join('\n') === parts.map((x) => x.id).join('\n'),   // same printers: update in place
       unmount() { parts.forEach((x) => x.cam.unmount()); },
     };
   }

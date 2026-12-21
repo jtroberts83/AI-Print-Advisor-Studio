@@ -110,6 +110,8 @@ body.is-offline .app { opacity: .55; }
 .camrot-secs { display: flex; align-items: center; gap: 6px; color: var(--text); }
 .camrot-secs input { width: 64px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: #0f1522; color: var(--text); font: inherit; }
 .ov + .camrot, [data-life] + .camrot { margin-bottom: var(--gap); }
+.camrot.bar { padding: 10px 16px; }
+.camrot-t { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--text); }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 6px var(--red); }
 
 .progress {
