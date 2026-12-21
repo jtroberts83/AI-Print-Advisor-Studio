@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.84.1
+- **Library PDF → Google Drive:** after **⬆ Upload now** finished, the window kept showing “Making the PDF and uploading…”
+  (and the button stayed greyed out) until you closed it. It now clears as soon as the upload is done.
+
 ## 2.84.0
 - **Export your filament library as a PDF catalog.** On the Filament screen, **📄 Library PDF** makes a catalog of your
   filament, with a live preview as you set it up:

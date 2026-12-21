@@ -194,7 +194,7 @@ class GDrive {
   // at start-up: a change the app didn't get to upload before it closed goes up after the quiet time
   resume() { if (this.cfg.auto && this.connected && this.cfg.pendingSince) this.schedule(this.quietMs); }
   async runNow(why = 'now') {
-    if (this.running) return this.running;
+    if (this.running) return this.running.then(() => this.status());
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     const startedFrom = this.cfg.pendingSince || 0;
     this.running = (async () => {
@@ -205,7 +205,6 @@ class GDrive {
         // a change made while it was uploading waits for its own quiet time
         if (this.cfg.pendingSince === startedFrom) delete this.cfg.pendingSince;
         this.log(`google drive: filament PDF ${why === 'auto' ? 'updated automatically' : 'updated'} (${Math.round(pdf.length / 1024)} KB)`);
-        return this.status();
       } catch (e) {
         this.cfg.lastError = e.message;
         this.log(`google drive: ${e.message}`);
@@ -218,7 +217,8 @@ class GDrive {
         this.emit();
       }
     })();
-    return this.running;
+    // the status after the upload has finished (busy cleared), not from inside it
+    return this.running.then(() => this.status());
   }
 }
 

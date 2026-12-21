@@ -87,6 +87,18 @@ test('google drive: the first upload makes the file, later ones replace its cont
   assert.strictEqual(c.linkChanged, true);
 });
 
+test('google drive: Upload now answers with the finished status (not still busy)', async () => {
+  const G = fakeGoogle();
+  const d = new GDrive({ file: tmp(), enc, dec, fetch: G.f, render: async () => ({ pdf: Buffer.from('%PDF'), name: 'L.pdf' }) });
+  d.cfg = { clientId: CID, clientSecret: enc('s'), refresh: enc('rt1') };
+  const seen = []; d.onStatus(st => seen.push(st.busy));
+  const [a, b] = await Promise.all([d.runNow(), d.runNow()]);
+  assert.strictEqual(a.busy, false);
+  assert.strictEqual(b.busy, false);
+  assert.ok(a.fileId);
+  assert.strictEqual(seen[seen.length - 1], false);
+});
+
 test('google drive: updates wait until nothing has changed for the quiet time; access that ended asks to sign in again', async () => {
   const G = fakeGoogle();
   let renders = 0;
