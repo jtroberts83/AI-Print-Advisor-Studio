@@ -93,3 +93,15 @@ test('catalog PDF: names, photos and swatch pictures are escaped and kept to pic
   const none = CP.build([{ ...it, img: 'f:B0X.jpg' }], CP.cleanSettings({}), { imagesBase: 'app://filament/images/' });
   assert.ok(none.html.includes('app://filament/images/B0X.jpg'));
 });
+
+test('catalog PDF: cover dots, contents rows and the color index link to their filament or section', () => {
+  const items = [F('Red', 'PLA', '#d02020'), F('Blue', 'PLA', '#2040d0'), F('Lime', 'PETG', '#80e020')];
+  for (const layout of ['grid', 'showcase', 'list']) {
+    const r = CP.build(items, CP.cleanSettings({ layout }), { now: Date.UTC(2026, 11, 20) });
+    const ids = new Set([...r.html.matchAll(/ id="([fg]\d+)"/g)].map(m => m[1]));
+    const hrefs = [...r.html.matchAll(/href="#([^"]+)"/g)].map(m => m[1]);
+    assert.strictEqual(hrefs.filter(h => h[0] === 'f').length, 6, layout);   // 3 cover dots + 3 index entries
+    assert.strictEqual(hrefs.filter(h => h[0] === 'g').length, 2, layout);   // PLA, PETG
+    for (const h of hrefs) assert.ok(ids.has(h), `${layout}: #${h} has a target`);
+  }
+});

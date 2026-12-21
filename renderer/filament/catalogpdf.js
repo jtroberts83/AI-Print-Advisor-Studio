@@ -373,7 +373,9 @@
 .cpdf .cover .kp b { display:block; font-family:${FONTS[t.headFont]}; font-size:30px; line-height:1; }
 .cpdf .cover .kp span { font-size:10.5px; text-transform:uppercase; letter-spacing:.12em; opacity:.85; }
 .cpdf .mosaic { display:flex; flex-wrap:wrap; gap:5px; margin:26px 0 22px; max-height:300px; overflow:hidden; position:relative; z-index:1; }
-.cpdf .mosaic i { width:30px; height:30px; border-radius:50%; box-shadow:0 2px 5px rgba(0,0,0,.25), inset 0 0 0 1.5px ${alpha('#ffffff', 0.55)}; }
+.cpdf a { color:inherit; text-decoration:none; }
+.cpdf .mosaic a { display:block; line-height:0; }
+.cpdf .mosaic i { display:block; width:30px; height:30px; border-radius:50%; box-shadow:0 2px 5px rgba(0,0,0,.25), inset 0 0 0 1.5px ${alpha('#ffffff', 0.55)}; }
 /* contents */
 .cpdf .toc h2, .cpdf .ix h2 { font-family:${FONTS[t.headFont]}; font-size:40px; margin:6px 0 18px; color:var(--heading); text-transform:${t.headCase}; }
 .cpdf .toc .row { display:flex; align-items:center; gap:14px; padding:11px 0; border-bottom:1px solid var(--line); }
@@ -417,11 +419,11 @@
     if (s.layout === 'showcase') {
       const vis = s.looks.photo ? `<div class="ph">${img ? `<img src="${esc(img)}" alt="">` : `<div class="swbig" style="${sw}"></div>`}${s.looks.swatch && img ? `<i class="sw" style="${sw}"></i>` : ''}</div>`
         : s.looks.swatch ? `<div class="swbig" style="${sw}"></div>` : '';
-      return `<div class="card">${no}${vis}<div class="tx"><div class="nm">${esc(it.color || it.line || 'Filament')}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}<div class="fl">${fl}</div></div></div>`;
+      return `<div class="card" id="${fid(it)}">${no}${vis}<div class="tx"><div class="nm">${esc(it.color || it.line || 'Filament')}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}<div class="fl">${fl}</div></div></div>`;
     }
     const vis = s.looks.photo ? `<div class="ph">${img ? `<img src="${esc(img)}" alt="">` : `<div class="swbar" style="${sw};width:100%;height:100%"></div>`}${s.looks.swatch && img ? `<i class="sw" style="${sw}"></i>` : ''}</div>`
       : s.looks.swatch ? `<div class="swbar" style="${sw}"></div>` : '';
-    return `<div class="card">${no}${vis}<div class="nm">${esc(it.color || it.line || 'Filament')}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${fl ? `<div class="fl">${fl}</div>` : ''}</div>`;
+    return `<div class="card" id="${fid(it)}">${no}${vis}<div class="nm">${esc(it.color || it.line || 'Filament')}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${fl ? `<div class="fl">${fl}</div>` : ''}</div>`;
   }
   function listHtml(items, s, ctx) {
     const fs = FIELDS.filter(([k]) => s.fields[k] && k !== 'notes');
@@ -429,11 +431,14 @@
     const rows = items.map(it => {
       const img = s.looks.photo ? photoUrl(it, ctx.photos, ctx.imagesBase) : '', sw = swatchCss(it, ctx.swatches);
       const vis = s.looks.photo && img ? `<td style="width:52px"><img class="thumb" src="${esc(img)}" alt=""></td>` : s.looks.photo || s.looks.swatch ? `<td style="width:40px"><i class="dot" style="${sw}"></i></td>` : '';
-      return `<tr>${s.looks.catno ? `<td class="cn">${esc(it.no)}</td>` : ''}${vis}<td><div class="nm2">${s.looks.swatch && img ? `<i class="dot" style="${sw};width:12px;height:12px;margin-right:5px"></i>` : ''}${esc(it.color || it.line)}</div><div class="s2">${esc(subLine(it, s))}</div></td>${fs.map(([, , fn]) => `<td>${esc(fn(it, s) || '–')}</td>`).join('')}</tr>`;
+      return `<tr id="${fid(it)}">${s.looks.catno ? `<td class="cn">${esc(it.no)}</td>` : ''}${vis}<td><div class="nm2">${s.looks.swatch && img ? `<i class="dot" style="${sw};width:12px;height:12px;margin-right:5px"></i>` : ''}${esc(it.color || it.line)}</div><div class="s2">${esc(subLine(it, s))}</div></td>${fs.map(([, , fn]) => `<td>${esc(fn(it, s) || '–')}</td>`).join('')}</tr>`;
     }).join('');
     return `<table class="lst"><thead>${head}</thead><tbody>${rows}</tbody></table>`;
   }
   const dotCss = (it, ctx) => swatchCss(it, ctx.swatches);
+  // in-PDF links: each filament's card (or list row) and each section's first page are link targets
+  const fid = (it) => `f${it.seq}`;
+  const tip = (it) => esc([it.color || it.line, it.brand, it.type].filter(Boolean).join(' · '));
   function header(s, ctx, right) {
     return `<div class="hd">${s.logo ? `<img src="${esc(s.logo)}" alt="">` : ''}<span class="t">${esc(s.title)}</span><span class="g">${esc(right || '')}</span></div>`;
   }
@@ -455,7 +460,7 @@
         // at most 160 dots, taken evenly from the whole rainbow
         const rainbow = LB && all.length ? LB.groupByType(all.map(it => ({ ...it, type: 'x' })))[0].items : all;   // one rainbow, whatever the type
         const step = Math.max(1, rainbow.length / 160), dots = rainbow.length > 160 ? Array.from({ length: 160 }, (_, k) => rainbow[Math.floor(k * step)]) : rainbow;
-        const mosaic = dots.map(it => `<i style="${dotCss(it, c)}"></i>`).join('');
+        const mosaic = dots.map(it => `<a href="#${fid(it)}" title="${tip(it)}"><i style="${dotCss(it, c)}"></i></a>`).join('');
         const logoPad = s.logo && t.cover.style !== 'solid' ? ' pad' : '';
         return `<section class="pg cover"><div class="in">${s.logo ? `<img class="logo${logoPad}" src="${esc(s.logo)}" alt="">` : ''}
           <h1>${esc(s.title)}</h1>${s.subtitle ? `<div class="st">${esc(s.subtitle)}</div>` : ''}<div class="dt">Updated ${esc(c.dateText)}</div>
@@ -466,19 +471,19 @@
       if (p.kind === 'contents') {
         const rows = P.toc.map((e, k) => {
           const grp = P.groups[k];
-          return `<div class="row"><span class="k">${esc(String(e.name).slice(0, 4))}</span><div><div class="nmx">${esc(e.name)}</div><div class="cnt">${e.count} filament${e.count === 1 ? '' : 's'}</div><div class="strip">${grp.items.slice(0, 40).map(it => `<i style="${dotCss(it, c)}"></i>`).join('')}</div></div><span class="pg2">${e.page}</span></div>`;
+          return `<a class="row" href="#g${k}"><span class="k">${esc(String(e.name).slice(0, 4))}</span><div><div class="nmx">${esc(e.name)}</div><div class="cnt">${e.count} filament${e.count === 1 ? '' : 's'}</div><div class="strip">${grp.items.slice(0, 40).map(it => `<i style="${dotCss(it, c)}"></i>`).join('')}</div></div><span class="pg2">${e.page}</span></a>`;
         }).join('');
         return `<section class="pg toc"><div class="in">${header(s, c, 'Contents')}<div class="body"><h2>Contents</h2>${rows || '<p>No filament to show.</p>'}
           ${s.pages.index && all.length ? `<div class="note">Every color, with its page, is in the color index at the back.</div>` : ''}</div>${footer(s, c, n, total)}</div></section>`;
       }
       if (p.kind === 'index') {
-        const cells = p.items.map(it => `<div class="cell"><i style="${dotCss(it, c)}"></i><div><b>${esc(it.color || it.line)}</b><span>${esc([it.brand, it.type].filter(Boolean).join(' '))}</span><span>${s.looks.catno ? `${esc(it.no)} · ` : ''}p. ${it.page}</span></div></div>`).join('');
+        const cells = p.items.map(it => `<a class="cell" href="#${fid(it)}"><i style="${dotCss(it, c)}"></i><div><b>${esc(it.color || it.line)}</b><span>${esc([it.brand, it.type].filter(Boolean).join(' '))}</span><span>${s.looks.catno ? `${esc(it.no)} · ` : ''}p. ${it.page}</span></div></a>`).join('');
         return `<section class="pg ix"><div class="in">${header(s, c, 'Color index')}<div class="body">${p.first ? '<h2>Color index</h2>' : ''}<div class="cells">${cells}</div></div>${footer(s, c, n, total)}</div></section>`;
       }
       const grp = P.groups[p.group];
       const band = p.first ? `<div class="band"><h2>${esc(grp.name)}</h2><div class="c">${grp.items.length} filament${grp.items.length === 1 ? '' : 's'} · ${grp.items.reduce((a, it) => a + (it.qty || 0), 0)} spools on hand</div><div class="strip">${grp.items.slice(0, 30).map(it => `<i style="${dotCss(it, c)}"></i>`).join('')}</div></div>` : '';
       const body = s.layout === 'list' ? listHtml(p.items, s, c) : `<div class="cards">${p.items.map(it => cardHtml(it, s, c)).join('')}</div>`;
-      return `<section class="pg"><div class="in">${header(s, c, p.first ? grp.name : `${grp.name} · continued`)}<div class="body ${s.layout}">${band}${body}</div>${footer(s, c, n, total)}</div></section>`;
+      return `<section class="pg"${p.first ? ` id="g${p.group}"` : ''}><div class="in">${header(s, c, p.first ? grp.name : `${grp.name} · continued`)}<div class="body ${s.layout}">${band}${body}</div>${footer(s, c, n, total)}</div></section>`;
     });
     return { css: css(t, s, g), html: `<div class="cpdf">${out.join('')}</div>`, pages: total, count: P.count, theme: t, paper: g.paper };
   }

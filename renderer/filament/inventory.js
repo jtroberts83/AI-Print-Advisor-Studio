@@ -3442,6 +3442,7 @@ function pdfPreview() {
     const wrap = document.createElement('div');
     wrap.className = 'pdfpagewrap'; wrap.style.width = `${r.paper.w * scale}px`; wrap.style.height = `${r.paper.h * scale}px`;
     const root = wrap.attachShadow({ mode: 'open' });
+    root.addEventListener('click', e => { if (e.target.closest('a')) e.preventDefault(); });   // the PDF's page links do nothing in the preview
     root.innerHTML = `<style>${r.css}\n.cpdf{transform:scale(${scale});transform-origin:0 0;width:${r.paper.w}px}</style><div class="cpdf"></div>`;
     root.querySelector('.cpdf').appendChild(pg);
     host.appendChild(wrap);

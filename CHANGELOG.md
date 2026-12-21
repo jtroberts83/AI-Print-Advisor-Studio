@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.85.0
+- **Library PDF: click a color to jump to it.** In the PDF, each color dot on the cover links to that filament’s card;
+  the color index entries and the contents rows link too (to the filament and to the section). Hover a cover dot to see
+  which filament it is.
+
 ## 2.84.1
 - **Library PDF → Google Drive:** after **⬆ Upload now** finished, the window kept showing “Making the PDF and uploading…”
   (and the button stayed greyed out) until you closed it. It now clears as soon as the upload is done.

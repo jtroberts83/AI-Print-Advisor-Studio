@@ -336,7 +336,7 @@ Each filament in the list has two check marks, one for **written** and one for *
 
 **Your filament library as a PDF catalog**
 
-Click **📄 Library PDF** on the Filament screen to make a catalog of your filament: a cover with a rainbow of all your colors and your totals, a contents page with page numbers, a section for each type (or brand, or color family) in rack order, and a color index at the back. A preview on the right updates as you change things.
+Click **📄 Library PDF** on the Filament screen to make a catalog of your filament: a cover with a rainbow of all your colors and your totals, a contents page with page numbers, a section for each type (or brand, or color family) in rack order, and a color index at the back. In the PDF, click a color dot on the cover, a color in the index or a section in the contents to jump to it. A preview on the right updates as you change things.
 
 - **Show on each filament:** product photo, color swatch, brand, product line, catalog numbers (PLA-001…), material, finish, quantity in stock, filament left, spool size, price, nozzle and bed temperature, drying, max speed, color code and notes.
 - **Layout:** Grid (3 across), Showcase (2 across, big photo) or List (one row each, like a price list). Letter or A4.
