@@ -184,6 +184,18 @@
   // Flip a camera's picture left–right and/or upside down: per printer and camera, remembered on this device
   const FLIP_KEY = 'aipa.monitor.flip';
   const getFlip = (pid, n) => { const f = (LS.get(FLIP_KEY, {}) || {})[`${pid}:${n}`] || {}; return { h: !!f.h, v: !!f.v }; };
+  // Chamber temperature, exhaust fan and part cooling fan on the video (top left); the ℹ button hides or shows them
+  const INFO_KEY = 'aipa.monitor.camInfo';
+  function camInfoHTML(p) {
+    const st = p.status || {}, u = units(), pct = (v) => `${Math.round((Number(v) || 0) * 100)}%`;
+    const out = [];
+    const e = enclosure(p);
+    if (e) out.push(`<span title="Chamber temperature">${icon('enclosure', 15)} Chamber <b>${fmtTemp(e.tempC, u)}</b></span>`);
+    const ex = st['fan_generic exhaust_fan'];
+    if (ex && typeof ex.speed === 'number') out.push(`<span title="Exhaust fan">${icon('fan', 15)} Exhaust <b>${pct(ex.speed)}</b></span>`);
+    if (st.fan && typeof st.fan.speed === 'number') out.push(`<span title="Part cooling fan (the toolhead printing)">${icon('fan', 15)} Part fan <b>${pct(st.fan.speed)}</b></span>`);
+    return out.join('');
+  }
   function setFlip(pid, n, f) {
     const all = LS.get(FLIP_KEY, {}) || {};
     if (f.h || f.v) all[`${pid}:${n}`] = { h: !!f.h, v: !!f.v }; else delete all[`${pid}:${n}`];
@@ -191,8 +203,9 @@
   }
   function mountCamera(box, pid) {
     box.innerHTML = `<canvas role="img" aria-label="Live camera" hidden></canvas><div class="cam-msg" hidden></div><div class="cam-badge" hidden></div>
-      <div class="cam-flip" hidden><button type="button" data-flip="h" title="Flip this camera’s picture left to right">⇆</button><button type="button" data-flip="v" title="Flip this camera’s picture upside down">⇅</button></div>`;
-    const canvas = box.querySelector('canvas'), msg = box.querySelector('.cam-msg'), badge = box.querySelector('.cam-badge'), flipBox = box.querySelector('.cam-flip');
+      <div class="cam-info" hidden></div>
+      <div class="cam-flip" hidden><button type="button" data-info title="Show or hide the chamber temperature and fans on the video">ℹ</button><button type="button" data-flip="h" title="Flip this camera’s picture left to right">⇆</button><button type="button" data-flip="v" title="Flip this camera’s picture upside down">⇅</button></div>`;
+    const canvas = box.querySelector('canvas'), msg = box.querySelector('.cam-msg'), badge = box.querySelector('.cam-badge'), flipBox = box.querySelector('.cam-flip'), info = box.querySelector('.cam-info');
     const ctx = canvas.getContext('2d');
     let alive = true, after = 0, ctrl = null, src = camChoice.get(pid) || 1, shownAt = Date.now(), two = false, lastP = null;
     const pull = async () => {
@@ -225,6 +238,7 @@
     applyFlip();
     flipBox.addEventListener('click', (e) => {
       e.stopPropagation();   // not a click on the video (that switches cameras)
+      if (e.target.closest('[data-info]')) { LS.set(INFO_KEY, !LS.get(INFO_KEY, true)); if (lastP) self.update(lastP); return; }
       const b = e.target.closest('[data-flip]');
       if (!b) return;
       const f = getFlip(pid, src);
@@ -260,6 +274,9 @@
         badge.hidden = !c.has_frame;
         flipBox.hidden = !c.has_frame;
         applyFlip();   // also picks up a flip changed on the other page
+        const showInfo = LS.get(INFO_KEY, true), ih = showInfo && c.has_frame && p.connected ? camInfoHTML(p) : '';
+        setHTML(info, ih); info.hidden = !ih;
+        flipBox.querySelector('[data-info]').classList.toggle('on', !!showInfo);
         if (c.stale) { badge.className = 'cam-badge warn'; setHTML(badge, `Camera asleep · same picture for ${Math.round(c.unchanged_for)}s${src === 1 ? ` · ${esc(c.keepalive === 'ok' ? 'keep-alive sent' : c.keepalive)}` : ''}${label}`); }
         else { badge.className = 'cam-badge'; setHTML(badge, `<span class="live-dot"></span>LIVE · ${(c.interval_ms / 1000).toFixed(c.interval_ms % 1000 ? 1 : 0)} s${label}`); }
       },

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.88.0
+- **Print Monitor: readings on the video.** Each camera shows the chamber temperature, the exhaust fan speed and the
+  part cooling fan speed (of the toolhead printing) in its top-left corner, on All printers and each printer's page.
+  **ℹ** next to the flip buttons hides or shows them.
+
 ## 2.87.0
 - **Print Monitor: its own zoom.** Ctrl + / − / 0 and Ctrl + mouse wheel in the Print Monitor change only the monitor,
   and in the main window only the rest of the app; each keeps its size. (The monitor is now served from its own
