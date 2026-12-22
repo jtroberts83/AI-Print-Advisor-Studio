@@ -4442,6 +4442,43 @@ ipcMain.handle('get-config', async () => { await S.ready;
     version: require('./package.json').version, homepage: /YOUR-GITHUB-USERNAME/.test(require('./package.json').homepage || '') ? null : require('./package.json').homepage,
   };
 });
+// A printer's API key, read from the printer: Moonraker gives it to trusted computers on the home network
+// (GET /access/api_key, as the Snapmaker U1 does), so it rarely has to be typed. Never shown or logged; saved encrypted.
+function moonrakerBases(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return [];
+  try {
+    if (/^https?:\/\//i.test(s)) { const u = new URL(s); return [...new Set([u.origin, ...(u.port && u.port !== '7125' ? [] : [`${u.protocol}//${u.hostname}:7125`])])]; }
+  } catch { return []; }
+  const host = s.replace(/\/+$/, '');
+  if (!/^[A-Za-z0-9.\-:[\]]+$/.test(host)) return [];
+  return /:\d+$/.test(host) ? [`http://${host}`] : [`http://${host}:7125`, `http://${host}`];
+}
+async function readPrinterApiKey(url) {
+  for (const b of moonrakerBases(url)) {
+    try {
+      const r = await net.fetch(b + '/access/api_key', { signal: AbortSignal.timeout(4000) });
+      if (!r.ok) continue;
+      const k = (await r.json()).result;
+      if (typeof k === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(k)) return k;
+    } catch {}
+  }
+  return '';
+}
+// printers saved without a key get theirs from the printer (after saving Settings, and at start-up); returns how many
+async function fillPrinterKeys() {
+  if (DEMO || FAKE_PRINTER) return 0;
+  const cfg = await readConfig();
+  const missing = (cfg.printers || []).filter(p => p.url && !p.apiKey);
+  if (!missing.length) return 0;
+  const got = (await Promise.all(missing.map(async p => [p.url, await readPrinterApiKey(p.url)]))).filter(([, k]) => k);
+  if (!got.length) return 0;
+  const now = await readConfig();   // Settings may have been saved meanwhile
+  let n = 0;
+  for (const [url, k] of got) { const p = (now.printers || []).find(x => x.url === url && !x.apiKey); if (p) { p.apiKey = enc(k); n++; logLine(`${p.name}: API key read from the printer`); } }
+  if (n) await writeConfig(now);
+  return n;
+}
 // a printer's camera for the Print Monitor: the U1's own (default), a snapshot or MJPEG address, or none
 function printerCamera(c, old) {
   if (!c || typeof c !== 'object') return old || undefined;
@@ -4482,6 +4519,8 @@ ipcMain.handle('set-config', async (_e, patch) => { await S.ready;
     }));
   }
   await writeConfig(cfg);
+  // printers without an API key: read it from them (a few seconds at most)
+  const keysRead = Array.isArray(patch.printers) ? await fillPrinterKeys().catch(e => { logLine('API keys:', e); return 0; }) : 0;
   if (Array.isArray(patch.printers)) applyMonitorConfig().catch(e => logLine('print monitor:', e));
   if (Array.isArray(patch.printers) && cfg.printerSetup && cfg.printerSetup.printer) {
     const pp = cfg.printers.find(x => x.name === cfg.printerSetup.printer);
@@ -4489,7 +4528,7 @@ ipcMain.handle('set-config', async (_e, patch) => { await S.ready;
     else { cfg.printerSetup.heads = (cfg.printerSetup.heads || []).map(h => ({ ...h, hardened: Nozzles.isHardened(h.size, pp.hardened) })); await writeConfig(cfg); applyPrinterSetup(cfg.printerSetup); }
   }
   if (typeof patch.slicerPath === 'string') await setupSlicer();
-  return { model: cfg.model || DEFAULT_MODEL, hasKey: !!cfg.apiKey || !!process.env.ANTHROPIC_API_KEY, aiMode: cfg.aiMode || 'api', slicer: slicerInfo() };
+  return { model: cfg.model || DEFAULT_MODEL, hasKey: !!cfg.apiKey || !!process.env.ANTHROPIC_API_KEY, aiMode: cfg.aiMode || 'api', slicer: slicerInfo(), keysRead };
 });
 
 // Remove cached slices, prepared projects, downloaded G-code and chat images older than two weeks, so the
@@ -4547,7 +4586,9 @@ else {
     timed('spool tag reader', () => applyNfcConfig().catch(e => logLine('spool tag reader:', e)));
     timed('Amazon check', () => startAmazonWatch());   // the daily Amazon filament check (off until turned on in Settings)
     timed('phone access', () => applyPhoneConfig().catch(e => logLine('phone access:', e)));
-    if (!DEMO) { timed('tray icon', () => ensureTray()); timed('Print Monitor', () => applyMonitorConfig().catch(e => logLine('print monitor:', e))); }
+    if (!DEMO) { timed('tray icon', () => ensureTray()); timed('Print Monitor', () => applyMonitorConfig().catch(e => logLine('print monitor:', e)));
+      // printers added without an API key: read it from them in the background, then watch them with it
+      fillPrinterKeys().then(n => n && applyMonitorConfig()).catch(e => logLine('API keys:', e)); }
     if (!DEMO) Drive.resume();   // a library change the Drive copy didn't get before the app closed
     timed('menu', () => buildMenu().catch(e => logLine('menu failed:', e)));
     timed('cleaning up after an update', () => cleanUpAfterUpdate());

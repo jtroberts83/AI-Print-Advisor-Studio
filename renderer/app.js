@@ -4606,7 +4606,7 @@ function addPrinterRow(p = {}) {
   row.className = 'printer-row';
   row.innerHTML = `<input type="text" class="p-name" placeholder="Name, e.g. Office U1" aria-label="Printer ${n} name">
     <input type="text" class="p-url" placeholder="Address, e.g. 192.168.1.50" aria-label="Printer ${n} address">
-    <input type="password" class="p-key" placeholder="${p.hasKey ? 'Key saved' : 'API key (optional)'}" aria-label="Printer ${n} API key">
+    <input type="password" class="p-key" placeholder="${p.hasKey ? 'Key saved' : 'API key (read from the printer if blank)'}" aria-label="Printer ${n} API key">
     <button type="button" class="btn ghost p-remove" aria-label="Remove printer ${n}" title="Remove this printer">×</button>
     <div class="p-mon">
       <label class="check"><input type="checkbox" class="p-watch"> Print Monitor</label>
@@ -4693,7 +4693,7 @@ $('settingsDialog').addEventListener('close', async () => {
   await saveMonitorSettings();
   await loadConfig();
   state.history = null;
-  toast('Settings saved.', 2500);
+  toast(saved && saved.keysRead ? `Settings saved. Read the API key from ${saved.keysRead === 1 ? 'the printer' : `${saved.keysRead} printers`}.` : 'Settings saved.', 3500);
   if (state.file && before !== state.info.available) { state.slots = state.slots.map(s => ({ ...s, preset: matchPreset(s.type, s.preset) })); renderMaterials(); prepare(); }
 });
 

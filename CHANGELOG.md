@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.89.0
+- **Printers: the API key is read from the printer.** Leave the API key blank in Settings → Printers: when you save,
+  the app reads it from the printer (Moonraker's `/access/api_key`, which it gives to computers on your home
+  network), and it does the same at start-up for any printer saved without one. Only if a printer doesn't give it
+  do you type it in. The key is never shown; it's saved encrypted, like a typed one.
+- **3D Print Monitor** (in the repository's `tools/3d-print-monitor`): the Print Monitor as a separate app, for people
+  who only want to watch their printers. This app doesn't change.
+
 ## 2.88.1
 - **Labels:** right after the print window closes, a pop-up asks **“Did the N labels print correctly?”** with **Yes, mark
   them as labeled** / **No, they didn’t print**. Before, the question was only a line at the top of the Labels window,

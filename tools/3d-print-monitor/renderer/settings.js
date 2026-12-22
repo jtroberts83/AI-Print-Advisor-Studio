@@ -48,7 +48,7 @@
         <h2>Settings</h2>
         <section>
           <h3>Printers</h3>
-          <p class="muted small">Any 3D printer running <b>Klipper with Moonraker</b> (the API Mainsail and Fluidd use): Snapmaker U1, Voron, RatRig, Creality K1 / K2 and Sonic Pad, Elegoo Neptune 4, Qidi, Sovol and more. Type its address and click <b>Test connection</b>: it checks the printer and picks its camera. A Snapmaker U1 needs its API key (on the printer’s screen) for its camera; most other printers don’t need one.</p>
+          <p class="muted small">Any 3D printer running <b>Klipper with Moonraker</b> (the API Mainsail and Fluidd use): Snapmaker U1, Voron, RatRig, Creality K1 / K2 and Sonic Pad, Elegoo Neptune 4, Qidi, Sovol and more. Type its address and click <b>Test connection</b>: it checks the printer, picks its camera and reads its API key from it. If a printer doesn’t give its key, type it in (a Snapmaker U1 needs it for its camera; most other printers don’t need one).</p>
           <div id="pmPrinters">${S.printers.map((p, i) => printerRow(p, i)).join('')}</div>
           <button type="button" class="btn" id="pmAdd">+ Add a printer</button>
         </section>
@@ -193,7 +193,15 @@
         if (!v('name').value.trim()) v('name').value = r.hostname || r.kind;
         dirty = true;
         st.className = 'small pmstatus good';
-        st.textContent = `✓ ${r.kind}${r.hostname ? ` “${r.hostname}”` : ''} · Klipper ${r.klippy || '?'} · ${r.camera.mode === 'u1' ? 'its built-in camera' : r.camera.mode === 'off' ? 'no camera found' : `camera: ${r.cameras[0] || 'found'}`}${r.cameras.length > 1 ? ` (+${r.cameras.length - 1} more; a second one shows up as a switchable camera)` : ''}. Click Save settings.`;
+        const keyMsg = r.keyStatus === 'auto' ? ' · API key read from the printer (kept when you click Save settings)' : '';
+        st.textContent = `✓ ${r.kind}${r.hostname ? ` “${r.hostname}”` : ''} · Klipper ${r.klippy || '?'} · ${r.camera.mode === 'u1' ? 'its built-in camera' : r.camera.mode === 'off' ? 'no camera found' : `camera: ${r.cameras[0] || 'found'}`}${r.cameras.length > 1 ? ` (+${r.cameras.length - 1} more; a second one shows up as a switchable camera)` : ''}${keyMsg}. Click Save settings.`;
+        if (r.keyStatus === 'auto') { const k = v('key'); k.placeholder = 'found automatically'; }
+        if (r.keyStatus === 'missing' && r.u1) {
+          // the U1's camera needs the key to stay awake: ask for it
+          st.className = 'small pmstatus warn';
+          st.textContent += ' It didn’t give its API key, so type it in the API key box: it’s shown on the printer’s screen in its network / remote access settings. Without it the camera picture may stop updating.';
+          v('key').focus();
+        }
         return;
       }
       if (t.closest('[data-ka]')) {

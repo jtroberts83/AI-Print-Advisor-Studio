@@ -21,6 +21,7 @@
 .pmstatus { color: var(--muted); }
 .pmstatus.good { color: #86efac; }
 .pmstatus.bad { color: var(--red-soft); }
+.pmstatus.warn { color: #fcd34d; }
 .pmgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; }
 .pmalerts { border-collapse: collapse; width: 100%; font-size: 14px; }
 .pmalerts th, .pmalerts td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; }

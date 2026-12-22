@@ -43,8 +43,9 @@ and can start with Windows.
 1. Download `3D-Print-Monitor-win-x64.zip` and extract it (right-click → **Extract All**).
 2. Open **3D Print Monitor.exe** in the extracted folder.
 3. In **Settings**, click **+ Add a printer**, type its address (for example `192.168.1.50` or `voron.local`) and
-   click **Test connection and find the camera**. It checks the printer and picks its camera. A Snapmaker U1 needs its
-   API key (on the printer's screen) for the camera; most other printers don't need one.
+   click **Test connection and find the camera**. It checks the printer, picks its camera and reads the printer's API
+   key from it (Moonraker gives it to computers on your home network). If the printer doesn't give it, type it in
+   the API key box; a Snapmaker U1 needs it for its camera, most other printers don't need one.
 4. Click **Save settings**. Your printers appear on **All printers**.
 
 Windows 10 or 11, 64-bit. Your settings, photos and printer history are kept in `%APPDATA%\3D Print Monitor`. API

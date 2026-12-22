@@ -96,6 +96,46 @@ function printerCamera(c, old) {
   return { mode, url, intervalMs: iv, keepalive: c.keepalive !== false };
 }
 
+// ---------------------------------------------------------------- the printer's API key, read from the printer
+// Moonraker hands its API key to trusted clients on the home network (GET /access/api_key, as the Snapmaker U1 does),
+// so most people never have to type it. It stays in this process and is saved encrypted; the window never sees it.
+const autoKeys = new Map();   // printer id -> key read by "Test connection", used when the printer is saved
+function moonrakerBases(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return [];
+  if (/^https?:\/\//i.test(s)) { const u = new URL(s); return [u.origin, ...(u.port && u.port !== '7125' ? [] : [`${u.protocol}//${u.hostname}:7125`])].filter((v, i, a) => a.indexOf(v) === i); }
+  const host = s.replace(/\/+$/, '');
+  return /:\d+$/.test(host) ? [`http://${host}`] : [`http://${host}:7125`, `http://${host}`];
+}
+async function readApiKey(url) {
+  for (const b of moonrakerBases(url)) {
+    try {
+      const r = await net.fetch(b + '/access/api_key', { signal: AbortSignal.timeout(4000) });
+      if (!r.ok) continue;
+      const k = (await r.json()).result;
+      if (typeof k === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(k)) return k;
+    } catch {}
+  }
+  return '';
+}
+// at start-up and after saving: printers without a key get theirs from the printer, if it gives it
+async function fillMissingKeys() {
+  const cfg = await readConfig();
+  const missing = (cfg.printers || []).filter((p) => p.url && !p.apiKey && p.monitor !== false);
+  if (!missing.length) return false;
+  const got = (await Promise.all(missing.map(async (p) => [p.url, autoKeys.get(printerKey(p.url)) || await readApiKey(p.url)]))).filter(([, k]) => k);
+  if (!got.length) return false;
+  // settings may have been saved meanwhile: add the keys to what's saved now
+  const now = await readConfig();
+  let n = 0;
+  for (const [url, k] of got) {
+    const p = (now.printers || []).find((x) => x.url === url && !x.apiKey);
+    if (p) { p.apiKey = enc(k); n++; autoKeys.delete(printerKey(url)); logLine(`${p.name}: API key read from the printer`); }
+  }
+  if (n) await writeConfig(now);
+  return n > 0;
+}
+
 // ---------------------------------------------------------------- the monitor
 let win = null, tray = null;
 const Notes = new Notifier({
@@ -114,9 +154,11 @@ Monitor.on('printer', (p) => { send('monitor', { type: 'printer', printer: p });
 Monitor.on('notify', (item) => send('monitor', { type: 'notify', item }));
 Monitor.on('state', () => { send('monitor', { type: 'state' }); updateTray(); });
 let loginApplied = null;   // Windows' start-up entry is only touched when "Start with Windows" is on or changes
-async function applyConfig() {
+async function applyConfig({ keys = true } = {}) {
   monitorCfg = monitorConfigFrom(await readConfig());
   await Monitor.reload();
+  // printers without a key: read it from them in the background (an offline printer mustn't hold up the window)
+  if (keys) fillMissingKeys().then((got) => got && applyConfig({ keys: false })).catch((e) => logLine('API keys:', e));
   const want = !!monitorCfg.startWithWindows;
   if (app.isPackaged && want !== loginApplied && (want || loginApplied !== null)) {
     try { app.setLoginItemSettings({ openAtLogin: want, path: process.execPath, args: ['--hidden'] }); } catch (e) { logLine('start with Windows:', e); }
@@ -314,6 +356,12 @@ ipcMain.handle('pm-test-printer', async (_e, { url, apiKey, savedKeyFor } = {}) 
   let base = null, info = null, lastErr = null;
   for (const b of bases) { try { info = await get(b, '/server/info'); base = b; break; } catch (e) { lastErr = e; if (e.auth) break; } }
   if (!info) return { ok: false, error: lastErr && lastErr.auth ? lastErr.message : `No Moonraker printer answered at ${raw} (${lastErr ? (lastErr.name === 'TimeoutError' ? 'no answer' : lastErr.message) : 'no answer'}). Check the address, and that the printer runs Klipper with Moonraker.` };
+  // the API key: typed, already saved, or read from the printer
+  let keyStatus = apiKey && String(apiKey).trim() ? 'typed' : key ? 'saved' : '';
+  if (!key) {
+    const k = await readApiKey(base);
+    if (k) { key = k; autoKeys.set(printerKey(raw), k); keyStatus = 'auto'; } else keyStatus = 'missing';
+  }
   const objs = await get(base, '/printer/objects/list').then((r) => r.objects || []).catch(() => []);
   const pinfo = await get(base, '/printer/info').catch(() => ({}));
   const u1 = objs.includes('print_task_config');
@@ -325,7 +373,7 @@ ipcMain.handle('pm-test-printer', async (_e, { url, apiKey, savedKeyFor } = {}) 
   else if (cams[0] && cams[0].snapshot_url) camera = { mode: 'snapshot', url: abs(cams[0].snapshot_url) };
   else if (cams[0] && /mjpeg/i.test(cams[0].service || '') && cams[0].stream_url) camera = { mode: 'mjpeg', url: abs(cams[0].stream_url) };
   return { ok: true, kind: u1 ? 'Snapmaker U1' : 'Klipper printer', hostname: pinfo.hostname || '', klippy: info.klippy_state || '',
-    moonraker: info.moonraker_version || '', cameras: cams.map((w) => w.name).slice(0, 6), camera, needsKey: false };
+    moonraker: info.moonraker_version || '', cameras: cams.map((w) => w.name).slice(0, 6), camera, keyStatus, u1 };
 });
 ipcMain.handle('pm-open-data', () => shell.openPath(DATA()));
 

@@ -524,7 +524,7 @@ To see what your API key has cost **in total** (including use outside this app),
 
 ## 16. Watching your prints: the Print Monitor
 
-Add your printers in **Settings → Printers** (the address you'd type to open Fluidd or Mainsail, and for a Snapmaker U1 its API key, from the printer's screen). The app then watches them while it's running:
+Add your printers in **Settings → Printers** (the address you'd type to open Fluidd or Mainsail). Leave the API key blank: when you save, the app reads it from the printer (Moonraker gives it to computers on your home network), and it does the same at start-up for any printer without one. Only if a printer doesn't give it, type it in (a Snapmaker U1 shows it on its screen). The app then watches them while it's running:
 
 - **The bar on the main screen** shows each printer: a thumbnail of the print, how far along it is, the time left and when it ends. Click one to open it in the Print Monitor.
 - **Print Monitor** (top bar, or the bar's button) shows every printer side by side with its camera, and a full page per printer: the live camera; the slicer's picture, the whole model from another angle and the model filling in layer by layer; progress and layers; when it started, the time printed, the time left, the estimated duration and when it ends; each toolhead's temperature and filament color (the one printing is marked ACTIVE); bed, enclosure, fans and speed; the filament used compared with everyday things; and the printer's lifetime totals.
@@ -556,7 +556,7 @@ Retries and failures that happened while the app wasn't running are still counte
 
 **Keep watching**: closing the window keeps the app in the tray (by the clock) so alerts and the final photo still happen; right-click the tray icon to quit. **Start with Windows** opens it in the tray when you sign in. Untick either in Settings → Print monitor.
 
-**Cameras**: a Snapmaker U1's built-in camera needs the printer's API key (the app keeps it awake while you watch or print). For other printers pick a webcam snapshot or MJPEG address in Settings → Printers, or No camera.
+**Cameras**: a Snapmaker U1's built-in camera needs the printer's API key, which the app reads from the printer (it keeps the camera awake while you watch or print). For other printers pick a webcam snapshot or MJPEG address in Settings → Printers, or No camera.
 
 **On your phone**: with Phone access on, the phone page has **🖨 Printers**: the same Print Monitor.
 
