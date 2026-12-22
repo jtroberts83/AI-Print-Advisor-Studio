@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.88.1
+- **Labels:** right after the print window closes, a pop-up asks **“Did the N labels print correctly?”** with **Yes, mark
+  them as labeled** / **No, they didn’t print**. Before, the question was only a line at the top of the Labels window,
+  easy to miss, so printed labels could stay under “Not labeled yet”. Closing the pop-up without answering leaves the
+  question in the Labels window as before.
+
 ## 2.88.0
 - **Print Monitor: readings on the video.** Each camera shows the chamber temperature, the exhaust fan speed and the
   part cooling fan speed (of the toolhead printing) in its top-left corner, on All printers and each printer's page.

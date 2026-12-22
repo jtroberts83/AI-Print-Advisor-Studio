@@ -1398,6 +1398,43 @@ function renderPickList() {
   const n = lbJob.picked.size;
   const c = $('#lbpickn'); if (c) c.textContent = `${n} ticked`;
 }
+// The labels came out: remember those spools (or, for shelf labels, filaments) as labeled
+function labelsPrinted(ids, per) {
+  if (per === 'filament') {
+    markShelfLabeled(ids, true);
+    if (lbJob && lbJob.mode === 'pick') for (const id of [...lbJob.picked]) if (ids.includes(state.spools[id]?.fid)) lbJob.picked.delete(id);
+    toast(`Marked as having a shelf label (${ids.length} filament${ids.length === 1 ? '' : 's'}).`, 4000);
+  } else {
+    markLabeled(ids, true);
+    if (lbJob && lbJob.mode === 'pick') for (const id of ids) lbJob.picked.delete(id);
+    toast(`${ids.length} spool${ids.length === 1 ? '' : 's'} marked as labeled.`, 4000);
+  }
+  if (lbJob) renderLabelDlg();
+}
+// Right after the print window closes: a pop-up asks whether the labels came out (the print window can't tell the
+// app). Closing it without an answer leaves the same question at the top of the Labels window.
+function askLabelsPrinted(ids, n, per) {
+  document.querySelector('dialog.lbaskdlg')?.remove();
+  const d = document.createElement('dialog');
+  d.className = 'lbaskdlg';
+  const what = per === 'filament' ? (n === 1 ? 'that filament' : 'those filaments') : (n === 1 ? 'that spool' : 'those spools');
+  d.innerHTML = `<h3>Did the ${n} label${n === 1 ? '' : 's'} print correctly?</h3>
+    <p>If they did, the app remembers ${what} as labeled, so ${n === 1 ? 'it doesn’t' : 'they don’t'} show up under “${per === 'filament' ? 'No shelf label yet' : 'Not labeled yet'}” next time.</p>
+    <div class="lbaskbtns"><button type="button" class="btn primary" data-a="yes" autofocus>Yes, mark ${n === 1 ? 'it' : 'them'} as labeled</button><button type="button" class="btn" data-a="no">No, they didn’t print</button></div>`;
+  let answered = false;
+  d.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    answered = true; d.close();
+    if (lbJob) lbJob.printed = null;
+    if (b.dataset.a === 'yes') labelsPrinted(ids, per); else if (lbJob) renderLabelDlg();
+  });
+  d.addEventListener('close', () => {
+    d.remove();
+    if (!answered && lbJob) { lbJob.printed = ids; lbJob.printedN = n; renderLabelDlg(); $('#lbdlg')?.scrollTo?.(0, 0); }
+  });
+  document.body.appendChild(d);
+  d.showModal();
+}
 // after printing: the user says whether the labels came out, and only then are the spools marked as labeled
 function markLabeled(ids, on) {
   for (const id of ids) {
@@ -1549,17 +1586,7 @@ $('#modal').addEventListener('click', e => {
     toast(`${lbJob.picked.size} spool${lbJob.picked.size === 1 ? '' : 's'} marked as ${b.dataset.lbMark === 'yes' ? 'labeled' : 'not labeled'}.`, 3000);
   } else if (b.dataset.lbDone) {
     const ids = lbJob.printed || []; lbJob.printed = null;
-    if (b.dataset.lbDone === 'yes') {
-      if (lbJob.per === 'filament') {
-        markShelfLabeled(ids, true);
-        if (lbJob.mode === 'pick') for (const id of [...lbJob.picked]) if (ids.includes(state.spools[id]?.fid)) lbJob.picked.delete(id);
-        toast('Marked as having a shelf label.', 3000);
-      } else {
-        markLabeled(ids, true);
-        if (lbJob.mode === 'pick') for (const id of ids) lbJob.picked.delete(id);
-        toast(`${ids.length} spool${ids.length === 1 ? '' : 's'} marked as labeled.`, 3000);
-      }
-    }
+    if (b.dataset.lbDone === 'yes') labelsPrinted(ids, lbJob.per);
   }
   renderLabelDlg();
 });
@@ -1573,7 +1600,8 @@ $('#modal').addEventListener('click', e => {
   area.querySelectorAll('.lb-empty').forEach(x => x.remove());
   document.body.classList.add('printing');
   // the print window can't tell the app whether the labels came out: ask afterwards
-  const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); if (lbJob) { lbJob.printed = printing; lbJob.printedN = groups.reduce((t, g) => t + g.items.length, 0); renderLabelDlg(); $('#lbdlg')?.scrollTo?.(0, 0); } };
+  const per = lbJob.per, n = groups.reduce((t, g) => t + g.items.length, 0);   // a shelf label can cover 2 sizes
+  const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); if (printing.length) askLabelsPrinted(printing, n, per); };
   window.addEventListener('afterprint', done);
   setTimeout(() => window.print(), 50);
 });
