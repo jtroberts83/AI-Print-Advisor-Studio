@@ -2743,7 +2743,13 @@ async function moveMonitorStorage() {
   const st = readWinState();
   if (st.monitorStorageMoved || !win || win.isDestroyed() || !monitorWin || monitorWin.isDestroyed()) return;
   const data = await win.webContents.executeJavaScript(`JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => /^aipa\\.(monitor|health)\\./.test(k)).map((k) => [k, localStorage.getItem(k)])))`);
-  const n = await monitorWin.webContents.executeJavaScript(`(() => { const d = JSON.parse(${JSON.stringify(String(data || '{}'))}); let n = 0; for (const [k, v] of Object.entries(d)) if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); n++; } return n; })()`);
+  // only the monitor's own keys with text values, written into the script as escaped JSON (no </script>, no line
+  // separators, nothing that ends the string)
+  let d = {};
+  try { d = JSON.parse(String(data || '{}')); } catch {}
+  const keep = Object.fromEntries(Object.entries(d && typeof d === 'object' ? d : {}).filter(([k, v]) => /^aipa\.(monitor|health)\.[\w.]{1,40}$/.test(k) && typeof v === 'string' && v.length < 4000));
+  const lit = JSON.stringify(keep).replace(/[<>\/\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const n = await monitorWin.webContents.executeJavaScript(`(() => { const d = ${lit}; let n = 0; for (const [k, v] of Object.entries(d)) if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); n++; } return n; })()`);
   const s = readWinState(); s.monitorStorageMoved = true;
   try { require('fs').writeFileSync(WIN_STATE(), JSON.stringify(s)); } catch {}
   if (n && monitorWin && !monitorWin.isDestroyed()) monitorWin.webContents.reload();
