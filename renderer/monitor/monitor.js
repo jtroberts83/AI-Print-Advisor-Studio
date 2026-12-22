@@ -1,7 +1,7 @@
 // Print Monitor: every printer's print, camera, temperatures, time left, timelapses and final photos.
 // Adapted from U1 Studio's web/js/app.js and pages.js (the same views and layout, from the Home Assistant dashboards).
 // It runs in two places:
-//   - in the app, a window loaded from app://bundle/renderer/monitor/; live updates come from the app (preload.js:
+//   - in the app, a window loaded from app://monitor/renderer/monitor/ (its own host, so its zoom is its own); live updates come from the app (preload.js:
 //     advisor.onMonitor) and everything else from app://bundle/api/monitor/... (src/monitor/hub.js)
 //   - on a paired phone (Settings → Phone access), from the app's home-network server; live updates come over the
 //     phone's event stream and requests carry the phone's key
@@ -181,9 +181,18 @@
   // off-screen and drawn over the previous one, so the picture never blanks. A printer with a second camera
   // switches between them on a click, and every N seconds while rotation is on.
   const camChoice = new Map();   // printer id -> 1 (main) or 2: kept while the window is open, whatever page shows it
+  // Flip a camera's picture left–right and/or upside down: per printer and camera, remembered on this device
+  const FLIP_KEY = 'aipa.monitor.flip';
+  const getFlip = (pid, n) => { const f = (LS.get(FLIP_KEY, {}) || {})[`${pid}:${n}`] || {}; return { h: !!f.h, v: !!f.v }; };
+  function setFlip(pid, n, f) {
+    const all = LS.get(FLIP_KEY, {}) || {};
+    if (f.h || f.v) all[`${pid}:${n}`] = { h: !!f.h, v: !!f.v }; else delete all[`${pid}:${n}`];
+    LS.set(FLIP_KEY, all);
+  }
   function mountCamera(box, pid) {
-    box.innerHTML = `<canvas role="img" aria-label="Live camera" hidden></canvas><div class="cam-msg" hidden></div><div class="cam-badge" hidden></div>`;
-    const canvas = box.querySelector('canvas'), msg = box.querySelector('.cam-msg'), badge = box.querySelector('.cam-badge');
+    box.innerHTML = `<canvas role="img" aria-label="Live camera" hidden></canvas><div class="cam-msg" hidden></div><div class="cam-badge" hidden></div>
+      <div class="cam-flip" hidden><button type="button" data-flip="h" title="Flip this camera’s picture left to right">⇆</button><button type="button" data-flip="v" title="Flip this camera’s picture upside down">⇅</button></div>`;
+    const canvas = box.querySelector('canvas'), msg = box.querySelector('.cam-msg'), badge = box.querySelector('.cam-badge'), flipBox = box.querySelector('.cam-flip');
     const ctx = canvas.getContext('2d');
     let alive = true, after = 0, ctrl = null, src = camChoice.get(pid) || 1, shownAt = Date.now(), two = false, lastP = null;
     const pull = async () => {
@@ -207,9 +216,25 @@
       }
     };
     pull();
+    function applyFlip() {
+      const f = getFlip(pid, src);
+      canvas.style.transform = f.h || f.v ? `scale(${f.h ? -1 : 1}, ${f.v ? -1 : 1})` : '';
+      flipBox.querySelector('[data-flip="h"]').classList.toggle('on', f.h);
+      flipBox.querySelector('[data-flip="v"]').classList.toggle('on', f.v);
+    }
+    applyFlip();
+    flipBox.addEventListener('click', (e) => {
+      e.stopPropagation();   // not a click on the video (that switches cameras)
+      const b = e.target.closest('[data-flip]');
+      if (!b) return;
+      const f = getFlip(pid, src);
+      f[b.dataset.flip] = !f[b.dataset.flip];
+      setFlip(pid, src, f); applyFlip();
+    });
     function show(n) {
       if (n === src) return;
       src = n; after = 0; shownAt = Date.now(); camChoice.set(pid, n);
+      applyFlip();
       if (ctrl) ctrl.abort();
       if (lastP) self.update(lastP);
     }
@@ -228,11 +253,13 @@
         box.title = two ? `Click to switch to the ${src === 1 ? (p.camera2.name || 'second camera') : 'main camera'}` : '';
         const c = (src === 2 ? p.camera2 : p.camera) || {};
         const label = two ? ` · ${esc(src === 2 ? p.camera2.name || 'Camera 2' : 'Main camera')}` : '';
-        if (c.mode === 'off') { msg.hidden = false; setHTML(msg, `${icon('camera', 34)}<div>No camera set for this printer</div><div class="small">Settings → Printers → Camera</div>`); badge.hidden = true; return; }
+        if (c.mode === 'off') { msg.hidden = false; setHTML(msg, `${icon('camera', 34)}<div>No camera set for this printer</div><div class="small">Settings → Printers → Camera</div>`); badge.hidden = true; flipBox.hidden = true; return; }
         const off = !p.enabled || (!c.has_frame && (c.error || !p.connected));
         msg.hidden = !off && c.has_frame;
         if (!c.has_frame) setHTML(msg, `${icon('camera', 34)}<div>${p.enabled === false ? 'Printer turned off in Settings' : c.error ? 'Camera unavailable' : 'Waiting for the camera…'}${label}</div>` + (c.error ? `<div class="small">${esc(c.error)}</div>` : ''));
         badge.hidden = !c.has_frame;
+        flipBox.hidden = !c.has_frame;
+        applyFlip();   // also picks up a flip changed on the other page
         if (c.stale) { badge.className = 'cam-badge warn'; setHTML(badge, `Camera asleep · same picture for ${Math.round(c.unchanged_for)}s${src === 1 ? ` · ${esc(c.keepalive === 'ok' ? 'keep-alive sent' : c.keepalive)}` : ''}${label}`); }
         else { badge.className = 'cam-badge'; setHTML(badge, `<span class="live-dot"></span>LIVE · ${(c.interval_ms / 1000).toFixed(c.interval_ms % 1000 ? 1 : 0)} s${label}`); }
       },

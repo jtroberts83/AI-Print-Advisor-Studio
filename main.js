@@ -297,30 +297,41 @@ function rememberBounds(name, w) {
   const later = () => { clearTimeout(t); t = setTimeout(save, 400); };
   w.on('move', later); w.on('resize', later); w.on('maximize', save); w.on('unmaximize', save); w.on('close', save);
 }
-// ---------- zoom: one size for every window (View menu, Ctrl +/-/0, Ctrl + mouse wheel, Settings → General) ----------
+// ---------- zoom: one size for the app's windows, and its own for the Print Monitor (View menu, Ctrl +/-/0,
+// Ctrl + mouse wheel, Settings → General). Chromium shares zoom between pages of the same host, so the monitor is
+// served from app://monitor/ (see openMonitorWindow).
 const ZOOM_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-let zoomFactor = (() => { const z = Number(readWinState().zoom); return z >= 0.5 && z <= 3 ? z : 1; })();
-function applyZoom(w) { if (w && !w.isDestroyed()) w.webContents.setZoomFactor(zoomFactor); }
-function setZoom(z) {
-  zoomFactor = Math.min(2, Math.max(0.67, Math.round(z * 100) / 100));
-  for (const w of BrowserWindow.getAllWindows()) applyZoom(w);
-  const s = readWinState(); s.zoom = zoomFactor;
+const okZoom = (z) => Number.isFinite(z) && z >= 0.5 && z <= 3;
+let zoomFactor = (() => { const z = Number(readWinState().zoom); return okZoom(z) ? z : 1; })();
+let monZoom = (() => { const z = Number(readWinState().monitorZoom); return okZoom(z) ? z : zoomFactor; })();
+const isMonitor = (w) => !!w && w === monitorWin;
+function applyZoom(w) { if (w && !w.isDestroyed()) w.webContents.setZoomFactor(isMonitor(w) ? monZoom : zoomFactor); }
+// target: the window it was done in (the Print Monitor changes only itself; any other window changes all but the monitor)
+function setZoom(z, target) {
+  const v = Math.min(2, Math.max(0.67, Math.round(z * 100) / 100));
+  const s = readWinState();
+  if (isMonitor(target)) { monZoom = v; s.monitorZoom = v; applyZoom(target); }
+  else {
+    zoomFactor = v; s.zoom = v;
+    for (const w of BrowserWindow.getAllWindows()) if (!isMonitor(w)) applyZoom(w);
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && !isMonitor(w)) w.webContents.send('zoom', zoomFactor);
+    buildMenu().catch(() => {});
+  }
   try { require('fs').writeFileSync(WIN_STATE(), JSON.stringify(s)); } catch {}
-  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('zoom', zoomFactor);
-  buildMenu().catch(() => {});
 }
-function stepZoom(dir) {
-  const i = ZOOM_STEPS.findIndex(s => s >= zoomFactor - 0.001);
+function stepZoom(dir, target) {
+  const now = isMonitor(target) ? monZoom : zoomFactor;
+  const i = ZOOM_STEPS.findIndex(s => s >= now - 0.001);
   const cur = i < 0 ? ZOOM_STEPS.length - 1 : i;
-  setZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, dir > 0 ? (ZOOM_STEPS[cur] > zoomFactor + 0.001 ? cur : cur + 1) : cur - 1))]);
+  setZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, dir > 0 ? (ZOOM_STEPS[cur] > now + 0.001 ? cur : cur + 1) : cur - 1))], target);
 }
-// every window: keep the zoom after navigation, and Ctrl + mouse wheel changes it for all windows
+// every window: keep the zoom after navigation; Ctrl + mouse wheel changes it (see setZoom for which windows)
 app.on('browser-window-created', (_e, w) => {
   w.webContents.on('did-finish-load', () => applyZoom(w));
-  w.webContents.on('zoom-changed', (_ev, dir) => stepZoom(dir === 'in' ? 1 : -1));
+  w.webContents.on('zoom-changed', (_ev, dir) => stepZoom(dir === 'in' ? 1 : -1, w));
 });
-ipcMain.handle('zoom-get', () => zoomFactor);
-ipcMain.handle('zoom-set', (_e, z) => { if (Number.isFinite(z) && z >= 0.5 && z <= 3) setZoom(z); return zoomFactor; });
+ipcMain.handle('zoom-get', (e) => (isMonitor(BrowserWindow.fromWebContents(e.sender)) ? monZoom : zoomFactor));
+ipcMain.handle('zoom-set', (e, z) => { const w = BrowserWindow.fromWebContents(e.sender); if (okZoom(z)) setZoom(z, w); return isMonitor(w) ? monZoom : zoomFactor; });
 // started by "Start with Windows": open in the tray, not on screen
 const START_HIDDEN = process.argv.includes('--hidden');
 function createWindow() {
@@ -2709,13 +2720,33 @@ function openMonitorWindow(focusId) {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
   monitorWin.setMenuBarVisibility(false);
-  monitorWin.loadURL(`app://bundle/renderer/monitor/index.html${focusId ? `#/p/${encodeURIComponent(focusId)}` : ''}`);
+  // its own host (app://monitor/), so its zoom is its own (see setZoom)
+  monitorWin.webContents.on('before-input-event', (e, inp) => {
+    if (inp.type !== 'keyDown' || !(inp.control || inp.meta) || inp.alt) return;
+    const k = inp.key, c = inp.code;
+    if (k === '=' || k === '+' || c === 'NumpadAdd') { e.preventDefault(); stepZoom(1, monitorWin); }
+    else if (k === '-' || c === 'NumpadSubtract') { e.preventDefault(); stepZoom(-1, monitorWin); }
+    else if (k === '0' || c === 'Numpad0') { e.preventDefault(); setZoom(1, monitorWin); }
+  });
+  monitorWin.webContents.once('did-finish-load', () => moveMonitorStorage().catch(() => {}));
+  monitorWin.loadURL(`app://monitor/renderer/monitor/index.html${focusId ? `#/p/${encodeURIComponent(focusId)}` : ''}`);
   monitorWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   // downloads (timelapses, photos): ask where to save
   monitorWin.webContents.session.on('will-download', () => {});
   if (monMax) monitorWin.maximize();
   rememberBounds('monitor', monitorWin);   // reopens on the same monitor, place and size
   monitorWin.on('closed', () => { monitorWin = null; });
+}
+// The monitor's own settings (camera rotation, show empty slots, photo filter…) were kept with app://bundle before it
+// moved to app://monitor/ (2.87): copied over once from the main window, then the monitor reloads with them
+async function moveMonitorStorage() {
+  const st = readWinState();
+  if (st.monitorStorageMoved || !win || win.isDestroyed() || !monitorWin || monitorWin.isDestroyed()) return;
+  const data = await win.webContents.executeJavaScript(`JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => /^aipa\\.(monitor|health)\\./.test(k)).map((k) => [k, localStorage.getItem(k)])))`);
+  const n = await monitorWin.webContents.executeJavaScript(`(() => { const d = JSON.parse(${JSON.stringify(String(data || '{}'))}); let n = 0; for (const [k, v] of Object.entries(d)) if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); n++; } return n; })()`);
+  const s = readWinState(); s.monitorStorageMoved = true;
+  try { require('fs').writeFileSync(WIN_STATE(), JSON.stringify(s)); } catch {}
+  if (n && monitorWin && !monitorWin.isDestroyed()) monitorWin.webContents.reload();
 }
 ipcMain.handle('monitor-open', (_e, id) => { openMonitorWindow(typeof id === 'string' ? id : undefined); return true; });
 ipcMain.handle('monitor-settings', () => {
@@ -3294,12 +3325,12 @@ async function buildMenu() {
     { role: 'editMenu' },
     { label: 'View', submenu: [
       { label: `Text and screen size: ${Math.round(zoomFactor * 100)}%`, enabled: false },
-      { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => stepZoom(1) },
-      { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', visible: false, acceleratorWorksWhenHidden: true, click: () => stepZoom(1) },
-      { label: 'Zoom In', accelerator: 'CmdOrCtrl+numadd', visible: false, acceleratorWorksWhenHidden: true, click: () => stepZoom(1) },
-      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => stepZoom(-1) },
-      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+numsub', visible: false, acceleratorWorksWhenHidden: true, click: () => stepZoom(-1) },
-      { label: 'Actual Size (100%)', accelerator: 'CmdOrCtrl+0', click: () => setZoom(1) },
+      { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: (_i, w) => stepZoom(1, w) },
+      { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', visible: false, acceleratorWorksWhenHidden: true, click: (_i, w) => stepZoom(1, w) },
+      { label: 'Zoom In', accelerator: 'CmdOrCtrl+numadd', visible: false, acceleratorWorksWhenHidden: true, click: (_i, w) => stepZoom(1, w) },
+      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: (_i, w) => stepZoom(-1, w) },
+      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+numsub', visible: false, acceleratorWorksWhenHidden: true, click: (_i, w) => stepZoom(-1, w) },
+      { label: 'Actual Size (100%)', accelerator: 'CmdOrCtrl+0', click: (_i, w) => setZoom(1, w) },
       { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Help', submenu: [
       { label: 'Step-by-Step Guide', click: send('guide') },
@@ -4483,7 +4514,7 @@ else {
     protocol.handle('app', async (req) => {
       const u = new URL(req.url);
       // the Print Monitor's data (src/monitor/hub.js): printers, camera frames, previews, timelapses, photos
-      if (u.host === 'bundle' && u.pathname.startsWith('/api/monitor/')) return Monitor.handle(req);
+      if ((u.host === 'bundle' || u.host === 'monitor') && u.pathname.startsWith('/api/monitor/')) return Monitor.handle(req);
       if (u.host === 'bundle' && u.pathname.startsWith('/api/tl/')) return tlServe(req, decodeURIComponent(u.pathname.slice(8)));
       if (u.host === 'bundle' && u.pathname.startsWith('/api/pfile/')) return pfileServe(decodeURIComponent(u.pathname.slice(11)));
       if (u.host === 'bundle' && u.pathname.startsWith('/api/lib/')) {

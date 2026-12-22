@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.87.0
+- **Print Monitor: its own zoom.** Ctrl + / − / 0 and Ctrl + mouse wheel in the Print Monitor change only the monitor,
+  and in the main window only the rest of the app; each keeps its size. (The monitor is now served from its own
+  address inside the app, which is what keeps the sizes apart; its settings on this PC, like camera rotation, are
+  carried over.)
+- **Print Monitor: flip a camera.** **⇆** and **⇅** in the corner of each video flip that camera's picture left to
+  right and upside down, on All printers and on each printer's page; each printer's main and USB camera remember
+  their own flip.
+
 ## 2.86.1
 - **Print Monitor cameras:** a video you switched to the USB camera stayed there only until the monitor's 30-second
   refresh, which rebuilt the page and went back to the main camera. The refresh now updates the page in place, and each
