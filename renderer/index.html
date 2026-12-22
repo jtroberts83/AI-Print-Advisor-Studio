@@ -796,7 +796,8 @@
       <div class="rx-parts-view" id="rxSwView"></div>
       <div class="rx-parts-side">
         <p class="hint">The model keeps its painting exactly as it is: each of its colors just gets a different filament from your library. The 3D view shows the result as you change them.</p>
-        <label class="field"><span>Material</span><select id="rxSwMaterial"><option value="pla" selected>PLA</option><option value="petg">PETG / PCTG</option><option value="abs">ABS / ASA</option><option value="any">Any</option></select></label>
+        <label class="field"><span>Material</span><select id="rxSwMaterial"><option value="pla" selected>PLA</option><option value="petg">PETG / PCTG</option><option value="abs">ABS / ASA</option><option value="any">Any (may mix materials)</option></select></label>
+        <div class="rx-matfit" id="rxSwMatFit" role="group" aria-label="How close each material gets"></div>
         <ul class="rx-swap-list" id="rxSwList"></ul>
         <div class="row-btns"><button class="btn" id="rxSwClosest" title="Each color gets the filament you have that looks most like it">Closest match</button> <button class="btn" id="rxSwShuffle" title="A random scheme from your filament: light colors stay light and dark ones dark, so details still stand out">Shuffle</button> <button class="link" id="rxSwReset">Reset</button></div>
         <div class="row-btns"><button class="btn primary" id="rxSwApply" disabled>Apply to model</button></div>

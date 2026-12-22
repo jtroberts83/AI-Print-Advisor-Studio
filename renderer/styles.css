@@ -1146,6 +1146,12 @@ dialog.usage { width: min(760px, 96vw); padding: 0; }
 
 /* 2.76: the closest filaments in the library for each color (Swap colors), and real photos (Realistic) */
 .lib-match { display: block; margin: 6px 0 0; font-size: 13px; }
+.rx-matfit { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: -2px 0 6px; }
+.rx-matfit > .hint { width: 100%; margin: 0; font-size: 12px; }
+.rx-matfit .warn { color: var(--warn, #b26a00); }
+.rx-matfit .mf { display: flex; flex-direction: column; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel); padding: 3px 8px; font-size: 12px; cursor: pointer; color: inherit; }
+.rx-matfit .mf small { color: var(--muted); font-size: 11px; }
+.rx-matfit .mf.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .rx-sw-near { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; padding-left: 22px; }
 .rx-sw-near .near { display: grid; grid-template-columns: 14px 1fr; grid-template-rows: auto auto; column-gap: 6px; align-items: center; text-align: left; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel); padding: 3px 6px; font-size: 12px; cursor: pointer; color: inherit; min-width: 0; }
 .rx-sw-near .near .sw { width: 14px; height: 14px; grid-row: 1 / 3; }

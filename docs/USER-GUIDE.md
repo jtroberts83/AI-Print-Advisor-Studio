@@ -215,6 +215,7 @@ Turn a model into new color schemes using **only the filament you own**. There a
 
 1. Click **Color remix…**. Each of the model's colors is listed with how much of the model it covers.
 2. Under each color are the **4 filaments you own that look most like it**: click one to use it. Or pick any filament from the list, or click **Closest match** (the filament you own that looks most like each color) or **Shuffle** (a random scheme where light colors stay light and dark ones dark, so eyes and details still stand out). The 3D view shows it as you go. Both are free.
+   **Keep one material:** the **Material** box keeps every pick in one material (PLA, PETG…) so the colors stick to each other. The row under it shows how close each material you own gets to all the colors (★ best); click one to use the closest of that material for every color.
 3. Optional: pick styles and click **Suggest schemes** to have the AI design a few (a few cents), then click one to try it.
 4. Click **Apply to model**: the toolheads are set to those filaments. Color mixes change with them.
 

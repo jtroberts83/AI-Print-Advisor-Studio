@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.90.0
+- **Color remix › Swap colors: keep one material.** Under **Material**, a row shows how close your PLA, PETG and
+  ABS each get to all the model's colors (the worst color's ΔE), with the best one starred. Click one to give every
+  color the closest filament of that material, so a print isn't split across filaments that don't stick to each
+  other. **Any** is now labelled "may mix materials", with a warning when it's picked.
+
 ## 2.89.0
 - **Printers: the API key is read from the printer.** Leave the API key blank in Settings → Printers: when you save,
   the app reads it from the printer (Moonraker's `/access/api_key`, which it gives to computers on your home

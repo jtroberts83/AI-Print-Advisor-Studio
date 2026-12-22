@@ -773,7 +773,7 @@ function swRender() {
   });
   if (SW.viewer) { const L = filamentLooks(swSlotsWith()); SW.viewer.setFilamentColors(L.colors, L.sparkle, L.finish); }
   $('rxSwApply').disabled = $('rxSwApply2').disabled = !swSlots().some(s => SW.picks[s.slot]);
-  swCost(); swRenderSchemes();
+  swMatFit(); swCost(); swRenderSchemes();
 }
 // The filaments in your library closest to a color of the model (up to 4, closest first), to pick with one click.
 // A multicolor filament counts by its closest color.
@@ -792,15 +792,35 @@ $('rxSwMaterial').onchange = () => swRender();
 $('rxSwReset').onclick = () => { SW.picks = {}; SW.sel = -1; $('rxSwStatus').textContent = ''; swRender(); };
 // each color gets the filament that looks most like it (the biggest areas choose first; a filament is only used twice
 // when nothing else comes close)
-$('rxSwClosest').onclick = () => {
-  const pool = swPool(); if (!pool.length) return;
-  const taken = new Set(); SW.picks = {};
+function swClosestPicks(pool) {
+  const taken = new Set(), picks = {}, ds = [];
   for (const s of [...swSlots()].sort((a, b) => (SW.areas[b.slot] || 0) - (SW.areas[a.slot] || 0))) {
     const best = pool.reduce((b, f) => { const d = deltaE(f.hex, s.color) + (taken.has(f.id) ? 12 : 0); return !b || d < b.d ? { f, d } : b; }, null);
-    SW.picks[s.slot] = best.f.id; taken.add(best.f.id);
+    picks[s.slot] = best.f.id; taken.add(best.f.id); ds.push(deltaE(best.f.hex, s.color));
   }
+  return { picks, worst: Math.max(...ds), avg: ds.reduce((t, d) => t + d, 0) / ds.length };
+}
+$('rxSwClosest').onclick = () => {
+  const pool = swPool(); if (!pool.length) return;
+  SW.picks = swClosestPicks(pool).picks;
   SW.sel = -1; $('rxSwStatus').textContent = 'Each color now uses the filament you have that looks most like it.'; swRender();
 };
+// Keep one material: how close each material's Closest match gets (its worst color), so a print isn't split across
+// filaments that don't stick to each other. Click one to use that material's closest match.
+const SW_MATS = [['pla', 'PLA'], ['petg', 'PETG / PCTG'], ['abs', 'ABS / ASA']];
+function swMatFit() {
+  const el = $('rxSwMatFit'); if (!el) return;
+  if (!SW.prep || !swSlots().length) { el.innerHTML = ''; return; }
+  const rows = SW_MATS.map(([m, label]) => { const pool = SW.prep.filaments.filter(f => swFamily(f.type) === m); return pool.length ? { m, label, ...swClosestPicks(pool) } : null; }).filter(Boolean);
+  if (!rows.length) { el.innerHTML = ''; return; }
+  const best = rows.reduce((b, r) => (!b || r.worst < b.worst - 0.5 || (Math.abs(r.worst - b.worst) <= 0.5 && r.avg < b.avg) ? r : b), null);
+  const cur = $('rxSwMaterial').value;
+  el.innerHTML = `<span class="hint">Keep one material: how close each gets</span>${rows.map(r => `<button type="button" class="mf${r.m === cur ? ' on' : ''}" data-mat="${r.m}" title="Use ${esc(r.label)} for every color, each the closest you have. Worst color ΔE ${r.worst.toFixed(1)}, average ${r.avg.toFixed(1)}"><b>${esc(r.label)}</b><small>${r === best && rows.length > 1 ? '★ best · ' : ''}${esc(nearWord(r.worst))} (ΔE ≤ ${Math.round(r.worst)})</small></button>`).join('')}${cur === 'any' ? '<span class="hint warn">Any can mix materials in one print; PLA and PETG don\u2019t stick to each other well.</span>' : ''}`;
+  el.querySelectorAll('[data-mat]').forEach(b => b.onclick = () => {
+    $('rxSwMaterial').value = b.dataset.mat; SW.picks = swClosestPicks(swPool()).picks; SW.sel = -1;
+    $('rxSwStatus').textContent = `Every color now uses the closest ${b.querySelector('b').textContent} you have.`; swRender();
+  });
+}
 // a random scheme, but light colors stay light and dark ones dark, so eyes, outlines and details still stand out
 $('rxSwShuffle').onclick = () => {
   const pool = swPool(), slots = swSlots(); if (!pool.length) return;
