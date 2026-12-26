@@ -4856,7 +4856,12 @@ function renderKpiBar() {
   const printing = ps.filter(p => ['printing', 'paused', 'preparing'].includes(p.stage));
   const next = printing.map(p => p.time && p.time.left != null ? now + p.time.left : null).filter(Boolean).sort((a, b) => a - b)[0];
   const ready = ps.filter(p => p.stage === 'ready' || p.stage === 'cooling').length;
-  const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const clock = (t) => {   // "Today at 4:35 PM", "Wednesday at 7:47 AM", a week or more away "Mon, Jan 4 at 7:47 AM"
+    const d = new Date(t * 1000), day0 = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const dd = Math.round((day0(d) - day0(new Date(now * 1000))) / 86400000);
+    const day = dd <= 0 ? 'Today' : dd < 7 ? d.toLocaleDateString([], { weekday: 'long' }) : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    return `${day} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  };
   const label = { printing: 'Printing', preparing: 'Heating up', paused: 'Paused', cooling: 'Done · cooling', ready: 'Ready to remove', waiting: 'Idle', idle: 'Idle', error: 'Error', cancelled: 'Cancelled', offline: 'Offline' };
   const card = (p) => {
     const active = ['printing', 'paused', 'preparing'].includes(p.stage);

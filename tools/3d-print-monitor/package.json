@@ -1,7 +1,7 @@
 {
   "name": "3d-print-monitor",
   "productName": "3D Print Monitor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Watch your Klipper / Moonraker 3D printers (Snapmaker U1 and others): live cameras, time left, timelapses, final photos, toolhead health and alerts. The Print Monitor of AI 3D Print Advisor Studio on its own, with no AI and no API keys.",
   "main": "main.js",
   "author": "jtroberts83",

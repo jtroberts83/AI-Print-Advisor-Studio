@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.91.0
+- **Print Monitor: finish day and time.** Under each printer's countdown, on the All Printers page and on each
+  printer's camera page, a line says when the print will finish: **Today at 4:35 PM**, **Wednesday at 7:47 AM**, or
+  **Mon, Jan 4 at 7:47 AM** when it's a week or more away. The printing bar on the main screen says it the same way
+  ("1:20 left · ends Today at 4:35 PM", "next done Wednesday at 7:47 AM"). It uses the same time-left estimate as the
+  countdown. **3D Print Monitor** 1.1.0 (`tools/3d-print-monitor`) has the same change.
+
 ## 2.90.0
 - **Color remix › Swap colors: keep one material.** Under **Material**, a row shows how close your PLA, PETG and
   ABS each get to all the model's colors (the worst color's ΔE), with the best one starred. Click one to give every

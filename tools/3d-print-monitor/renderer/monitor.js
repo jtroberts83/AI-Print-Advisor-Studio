@@ -491,7 +491,7 @@
         const fname = (p.status && p.status.print_stats && p.status.print_stats.filename) || (p.job && p.job.filename);
         setHTML(k('file'), `<span style="color:#3b82f6">${icon('nozzleHeat', 30)}</span><div class="grow"><div class="name ellipsis">${esc(jobName(fname) || 'No file loaded')}</div><div class="sub">${esc(STAGE_LABEL[p.stage] || p.stage)}${p.meta && p.meta.slicer ? ' · ' + esc(p.meta.slicer) : ''}</div></div>`);
         const cd = countdown(p);
-        setHTML(k('cd'), `<div class="big">${cd.big}</div><div class="lbl">${cd.label}</div>${cd.sub ? `<div class="sub">${cd.sub}</div>` : ''}`);
+        setHTML(k('cd'), `<div class="big">${cd.big}</div><div class="lbl">${cd.label}</div>${cd.finish ? `<div class="fin">${esc(cd.finish)}</div>` : ''}${cd.sub ? `<div class="sub">${cd.sub}</div>` : ''}`);
         setHTML(k('times'), timesHTML(p));
         setHTML(k('tools'), toolsHTML(p));
         setHTML(k('stats'), statsHTML(p));
@@ -543,7 +543,7 @@
           setHTML(k('progress'), progressHTML(p));
           const cd = countdown(p);
           const t = p.time || {};
-          setHTML(k('cd'), `<div class="cd">${cd.big}</div><div class="cdl">${cd.sub || cd.label}</div>`);
+          setHTML(k('cd'), `<div class="cd">${cd.big}</div>${cd.finish ? `<div class="cdf">${esc(cd.finish)}</div>` : ''}<div class="cdl">${cd.sub || cd.label}</div>`);
           const fname = jobName((p.status && p.status.print_stats && p.status.print_stats.filename) || (p.job && p.job.filename));
           setHTML(k('txt'), `<div class="ellipsis"><b>${esc(fname || 'No file loaded')}</b></div><div class="small">${esc(b.primary)}</div><div class="small muted">${esc(b.secondary)}</div>`);
           setHTML(k('tools'), toolsHTML(p, true));

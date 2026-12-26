@@ -178,6 +178,7 @@ body.is-offline .app { opacity: .55; }
 .countdown .big { font-size: clamp(54px, 6vw, 92px); font-weight: 900; color: var(--red); line-height: 1.02; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
 .countdown .lbl { color: var(--red); font-size: 12px; font-weight: 700; letter-spacing: 3px; margin-top: 4px; }
 .countdown .sub { color: var(--red-soft); font-size: 15px; font-weight: 600; letter-spacing: 2px; margin-top: 10px; }
+.countdown .fin { font-size: clamp(18px, 1.9vw, 28px); font-weight: 800; letter-spacing: .5px; margin-top: 10px; }
 
 /* toolheads */
 .tools { display: grid; gap: 12px; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); }
@@ -221,6 +222,7 @@ body.is-offline .app { opacity: .55; }
 .ovc .mini { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; }
 .ovc .cd { font-size: 44px; font-weight: 900; color: var(--red); letter-spacing: 2px; font-variant-numeric: tabular-nums; line-height: 1; }
 .ovc .cdl { font-size: 11px; color: var(--red); letter-spacing: 2px; font-weight: 700; }
+.ovc .cdf { font-size: 15px; font-weight: 800; margin: 5px 0 2px; white-space: nowrap; }
 .mtools { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .mtool { display: flex; gap: 8px; align-items: center; padding: 7px 9px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line); font-size: 13px; }
 .mtool .sw { width: 22px; height: 22px; border-radius: 7px; border: 2px solid rgba(255,255,255,.7); flex: none; }

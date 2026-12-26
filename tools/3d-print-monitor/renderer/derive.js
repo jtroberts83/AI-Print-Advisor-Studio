@@ -82,6 +82,15 @@ function banner(p, units, now = Date.now() / 1000) {
 
 function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); }
 
+// "Today at 4:35 PM", "Wednesday at 7:47 AM"; a week or more away: "Mon, Jan 4 at 7:47 AM"
+function finishAt(left, now = Date.now() / 1000) {
+  if (left == null || !isFinite(left)) return "";
+  const t = new Date((now + Math.max(0, left)) * 1000);
+  const dd = Math.round((startOfDay(t) - startOfDay(new Date(now * 1000))) / 86400000);
+  const day = dd <= 0 ? "Today" : dd < 7 ? t.toLocaleDateString([], { weekday: "long" }) : t.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return `${day} at ${t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+}
+
 function bedCooledPct(p) {
   const bed = cToF(num(p.status?.heater_bed?.temperature));
   const pk = cToF(num(p.job?.bed_peak_c, p.status?.heater_bed?.temperature));
@@ -103,7 +112,8 @@ function countdown(p, now = Date.now() / 1000) {
   } else {
     label = "NO PRINT RUNNING";
   }
-  return { big, label, sub };
+  const finish = ["printing", "paused", "preparing"].includes(stage) ? finishAt(p.time?.left, now) : "";
+  return { big, label, sub, finish };
 }
 
 // ---------------------------------------------------------------- filament slots
