@@ -44,6 +44,10 @@ jobs:
             clamscan -r --infected --max-filesize=1000M --max-scansize=4000M --max-files=200000 --max-recursion=30 assets extracted
           } | tee clamav-report.txt
           grep -q "Infected files: 0" clamav-report.txt
-      - name: Attach checksums and report to the release
+      # The app's updater (src/updater.js) only installs a release that has SHA256SUMS.txt, so it is attached only
+      # after a clean scan; the scan report is attached either way.
+      - name: Attach the scan report to the release
         if: always()
-        run: gh release upload "$TAG" SHA256SUMS.txt clamav-report.txt --repo "$GITHUB_REPOSITORY" --clobber
+        run: gh release upload "$TAG" clamav-report.txt --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Attach the checksums (clean scan only)
+        run: gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
